@@ -1,0 +1,17 @@
+﻿{
+  "name": "dsh-novel-adult",
+  "version": "0.0.0",
+  "description": "DSH 小说插件·成人模式：分级开关、模型路由与写作尺度配置，默认关闭（0.0.0 占位，功能开发中）",
+  "type": "module",
+  "main": "index.js",
+  "exports": { ".": "./index.js" },
+  "files": ["index.js", "README.md", "LICENSE"],
+  "keywords": ["dsh", "deepseek-harness", "dsh-plugin", "novel", "novel-writing"],
+  "license": "MIT",
+  "author": "DrizzleGig",
+  "repository": { "type": "git", "url": "git+https://github.com/DrizzleGig/dsh-novel-adult.git" },
+  "homepage": "https://github.com/DrizzleGig/dsh-novel-adult",
+  "bugs": { "url": "https://github.com/DrizzleGig/dsh-novel-adult/issues" },
+  "publishConfig": { "registry": "https://registry.npmjs.org/", "access": "public" },
+  "engines": { "node": ">=20" }
+}
