@@ -1,5 +1,9 @@
 # dsh-novel-adult
 
+[![npm version](https://img.shields.io/npm/v/dsh-novel-adult)](https://www.npmjs.com/package/dsh-novel-adult)
+[![license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/DrizzleGig/dsh-novel-adult/blob/main/LICENSE)
+[![stars](https://img.shields.io/github/stars/DrizzleGig/dsh-novel-adult)](https://github.com/DrizzleGig/dsh-novel-adult/stargazers)
+
 面向 **成人向长篇小说与成熟主题文学创作** 的 DSH 插件：右侧栏一个面板，开关写作模式、四档场景强度、成人向使用确认、作品样本文风学习、提示词预览；**严格禁止任何涉及未成年人的内容**。
 
 > 定位原文：面向成人向长篇小说与成熟主题文学创作的辅助工具，支持详细的情色描写与文学性暴力描写，严格禁止任何涉及未成年人的内容。
@@ -62,7 +66,7 @@
 
 不读、不写其它插件（kit / beat / fade / voice / fanfic / conductor）的任何目录。
 
-## 已知限制（0.2.0）
+## 已知限制（0.2.x）
 
 - **单进程写锁**：同一 `$DSH_HOME` 被多个 DSH 进程同时写时可能丢更新。
 - **导入格式**：只认 UTF-8 文本，单文件 ≤2MB、≤5 个；GBK / DOCX / EPUB 需先转码（0.3 支持）。
@@ -71,6 +75,14 @@
 - **预览只含本插件贡献的段落**，不是宿主最终完整系统提示。
 - **模型层不可控**：插件不承诺任何模型在任何输入下都不拒答；自定义要求也只能加在边界之后，不能解除边界。
 
-## License
+## 共同作者
 
-MIT
+**0.2.1 共同作者：[MiyueWinter](https://github.com/MiyueWinter)** —— 文案、测试、设计与开发。
+
+## 喜欢它？
+
+如果「成人写作」帮你把创作方向、尺度与边界一次说清楚，欢迎在 [GitHub](https://github.com/DrizzleGig/dsh-novel-adult) 点亮 ⭐，也欢迎 [Issue](https://github.com/DrizzleGig/dsh-novel-adult/issues) 或 [PR](https://github.com/DrizzleGig/dsh-novel-adult/pulls)。
+
+## 许可证
+
+MIT License，见 [LICENSE](LICENSE)。
