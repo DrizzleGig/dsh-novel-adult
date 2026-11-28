@@ -1,17 +1,68 @@
-﻿{
-  "name": "dsh-novel-adult",
-  "version": "0.0.0",
-  "description": "DSH 小说插件·成人模式：分级开关、模型路由与写作尺度配置，默认关闭（0.0.0 占位，功能开发中）",
-  "type": "module",
-  "main": "index.js",
-  "exports": { ".": "./index.js" },
-  "files": ["index.js", "README.md", "LICENSE"],
-  "keywords": ["dsh", "deepseek-harness", "dsh-plugin", "novel", "novel-writing"],
-  "license": "MIT",
-  "author": "DrizzleGig",
-  "repository": { "type": "git", "url": "git+https://github.com/DrizzleGig/dsh-novel-adult.git" },
-  "homepage": "https://github.com/DrizzleGig/dsh-novel-adult",
-  "bugs": { "url": "https://github.com/DrizzleGig/dsh-novel-adult/issues" },
-  "publishConfig": { "registry": "https://registry.npmjs.org/", "access": "public" },
-  "engines": { "node": ">=20" }
+{
+    "name":  "dsh-novel-adult",
+    "version":  "0.2.1",
+    "description":  "成人向长篇小说写作模式：右栏面板一键开关、四档强度、成人认证、作品样本学习与提示词预览；严格 18+ 边界，默认关闭，不实现任何绕过审核的能力。",
+    "type":  "module",
+    "main":  "index.js",
+    "exports":  {
+                    ".":  "./index.js",
+                    "./remote":  "./lib/remote.js",
+                    "./client":  "./client.js",
+                    "./icon":  "./icon.svg",
+                    "./lib/*":  "./lib/*"
+                },
+    "files":  [
+                  "index.js",
+                  "client.js",
+                  "lib",
+                  "cordis.patch.yml",
+                  "icon.svg",
+                  "docs",
+                  "README.md",
+                  "CHANGELOG.md",
+                  "LICENSE"
+              ],
+    "scripts":  {
+                    "test":  "node --test",
+                    "check":  "node --check index.js \u0026\u0026 node --check client.js \u0026\u0026 node --check lib/consent.js \u0026\u0026 node --check lib/constants.js \u0026\u0026 node --check lib/policy.js \u0026\u0026 node --check lib/profile.js \u0026\u0026 node --check lib/prompt.js \u0026\u0026 node --check lib/remote.js \u0026\u0026 node --check lib/remote-contract.js \u0026\u0026 node --check lib/runtime.js \u0026\u0026 node --check lib/sessions.js \u0026\u0026 node --check lib/state.js \u0026\u0026 node --check lib/style.js \u0026\u0026 node --check lib/tools.js \u0026\u0026 node --check lib/typert-bind.js"
+                },
+    "keywords":  [
+                     "dsh",
+                     "deepseek-harness",
+                     "dsh-plugin",
+                     "novel",
+                     "novel-writing",
+                     "adult-fiction",
+                     "mature-themes"
+                 ],
+    "license":  "MIT",
+    "author":  "DrizzleGig",
+    "repository":  {
+                       "type":  "git",
+                       "url":  "git+https://github.com/DrizzleGig/dsh-novel-adult.git"
+                   },
+    "homepage":  "https://github.com/DrizzleGig/dsh-novel-adult",
+    "bugs":  {
+                 "url":  "https://github.com/DrizzleGig/dsh-novel-adult/issues"
+             },
+    "publishConfig":  {
+                          "registry":  "https://registry.npmjs.org/",
+                          "access":  "public"
+                      },
+    "dsh":  {
+                "bundle":  {
+                               "patch":  "./cordis.patch.yml"
+                           },
+                "client":  {
+                               "immediately":  true,
+                               "platform":  "web",
+                               "inject":  [
+                                              "@deepseek-ai/dsh-client-ui-conversation",
+                                              "@deepseek-ai/dsh-client-ui-sidebar-right"
+                                          ]
+                           }
+            },
+    "engines":  {
+                    "node":  "\u003e=20"
+                }
 }
