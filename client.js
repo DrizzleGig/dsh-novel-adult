@@ -158,7 +158,11 @@ window.__ModuleLoader__.load({
     }
 
     /* ---------- 主面板 ---------- */
-    function Panel({ sessionId, remote }) {
+    function Panel(props) {
+      return h(SessionPanel, { ...props, key: props.sessionId });
+    }
+
+    function SessionPanel({ sessionId, remote }) {
       const [tab, setTab] = useState("writing");
       const [themeId, setThemeId] = useState(readThemeId);
       const [paletteOpen, setPaletteOpen] = useState(false);
@@ -170,10 +174,12 @@ window.__ModuleLoader__.load({
       const alive = useRef(true);
       // 每次请求拿一个号；回来的号不是最新的就丢掉，避免切会话后旧响应覆盖新状态。
       const seq = useRef(0);
+      const previewSeq = useRef(0);
 
       const [checked, setChecked] = useState(false);
       const [paths, setPaths] = useState("");
       const [profileName, setProfileName] = useState("");
+      const [overwrite, setOverwrite] = useState(false);
       const [briefDraft, setBriefDraft] = useState("");
       const [customDraft, setCustomDraft] = useState("");
       const [preview, setPreview] = useState(null);
@@ -182,6 +188,16 @@ window.__ModuleLoader__.load({
       const say = useCallback((msg) => {
         setToast(msg);
         window.setTimeout(() => { if (alive.current) setToast(null); }, 2600);
+      }, []);
+
+      const display = useCallback((snap) => {
+        setState(snap);
+        setBriefDraft(snap.editor?.brief ?? "");
+        setCustomDraft(snap.editor?.custom ?? "");
+        setChecked(false);
+        setOverwrite(false);
+        previewSeq.current++;
+        setPreview(null);
       }, []);
 
       const load = useCallback(async () => {
@@ -194,9 +210,7 @@ window.__ModuleLoader__.load({
         try {
           const snap = unwrap(await remote.status(sessionId));
           if (!alive.current || mine !== seq.current) return;
-          setState(snap);
-          setBriefDraft(snap.profileBrief ?? "");
-          setCustomDraft(snap.profileCustom ?? "");
+          display(snap);
           setPhase("ready");
           setError(null);
         } catch (e) {
@@ -204,7 +218,7 @@ window.__ModuleLoader__.load({
           setError(e?.code ? `${e.code}：${e.message}` : e?.message ?? String(e));
           setPhase("error");
         }
-      }, [remote, sessionId]);
+      }, [remote, sessionId, display]);
 
       useEffect(() => {
         alive.current = true;
@@ -219,32 +233,32 @@ window.__ModuleLoader__.load({
         try {
           const next = unwrap(await fn());
           if (!alive.current || mine !== seq.current) return null;
-          if (next && next.sessionId) {
-            setState(next);
-            setBriefDraft(next.profileBrief ?? "");
-            setCustomDraft(next.profileCustom ?? "");
-          }
+          if (next?.sessionId) display(next);
           if (msg) say(msg);
           return next;
         } catch (e) {
           if (alive.current && mine === seq.current) setError(e?.code ? `${e.code}：${e.message}` : e?.message ?? String(e));
           return null;
         } finally {
-          if (alive.current) setBusy(false);
+          if (alive.current && mine === seq.current) setBusy(false);
         }
-      }, [say]);
+      }, [say, display]);
 
       const loadPreview = useCallback(async () => {
         if (!remote || !sessionId) return;
+        const mine = ++previewSeq.current;
         try {
           const p = unwrap(await remote.previewPrompt(sessionId));
-          if (alive.current) setPreview(p);
+          if (alive.current && mine === previewSeq.current) setPreview(p);
         } catch (e) {
-          if (alive.current) setError(e?.message ?? String(e));
+          if (alive.current && mine === previewSeq.current) setError(e?.message ?? String(e));
         }
       }, [remote, sessionId]);
 
-      useEffect(() => { if (tab === "prompt") loadPreview(); }, [tab, loadPreview]);
+      useEffect(() => {
+        if (tab === "prompt" && state) loadPreview();
+        return () => { previewSeq.current++; };
+      }, [tab, state, loadPreview]);
 
       const setMode = (patch) => run(() => remote.setMode(sessionId, patch), "已更新");
 
@@ -266,6 +280,8 @@ window.__ModuleLoader__.load({
       const blocked = state.blocked === true;
       const on = state.enabled === true && !blocked;
       const profiles = Array.isArray(state.profiles) ? state.profiles : [];
+      const editor = state.editor;
+      const target = { profileId: state.profileId, expectedProfileRevision: editor?.revision, workspace: state.workspace };
 
       /* ---- 写作 ---- */
       const writingTab = h("div", null,
@@ -307,12 +323,12 @@ window.__ModuleLoader__.load({
                 style: { ...S.input, padding: "6px 8px" },
                 value: state.profileId ?? "",
                 disabled: busy || blocked,
-                onChange: (e) => run(() => remote.selectProfile(sessionId, { profileId: e.target.value || null }), "已切换档案"),
+                onChange: (e) => run(() => remote.selectProfile(sessionId, { profileId: e.target.value || null, workspace: state.workspace }), "已切换档案"),
               },
               h("option", { value: "" }, "（不使用档案）"),
               profiles.map((p) => h("option", { key: p.id, value: p.id }, `${p.name}${p.enabled ? "" : "（已停用）"} · ${p.chars} 字`)),
             ),
-          state.profileId ? h("div", { style: { ...S.small, marginTop: 6 } }, state.profileBrief ? "简报已注入写作参考段。" : "档案还没有简报，去「学习」页生成。") : null,
+          state.profileId ? h("div", { style: { ...S.small, marginTop: 6 } }, !editor?.enabled ? "档案已停用。" : editor.revision !== state.profileRevision ? "当前会话保留旧快照，请重新选用以更新。" : on && state.profileBrief ? "简报已注入写作参考段。" : "已绑定档案。") : null,
         ),
       );
 
@@ -325,15 +341,13 @@ window.__ModuleLoader__.load({
           h("ul", { style: { ...S.list, margin: "4px 0 8px" } },
             (state.consentClauses ?? CONSENT_CLAUSES).map((text, i) => h("li", { key: i, style: { ...S.p, margin: "0 0 6px", paddingLeft: 16, textIndent: -16 } }, `· ${text}`)),
           ),
-          state.consent.accepted
+          state.consent.accepted && !blocked
             ? h("div", null,
                 h("div", { style: { ...S.small, marginBottom: 8 } }, `已确认 · 政策 ${state.consent.policyVersion ?? "-"} · ${state.consent.acceptedAt ?? ""}`),
-                state.consent.policyVersion !== state.policyVersion
-                  ? h("div", { style: S.warnBox }, `政策版本已更新（当前 ${state.policyVersion}），需要重新确认后才会生效。`)
-                  : null,
                 h(Btn, { kind: "danger", disabled: busy, onClick: () => run(() => remote.setConsent(sessionId, { accepted: false }), "已撤销确认") }, "撤销确认并关闭所有会话"),
               )
             : h("div", null,
+                state.consent.accepted && blocked ? h("div", { style: S.warnBox }, state.blockReason) : null,
                 h("label", { style: { ...S.row, marginBottom: 8, cursor: "pointer" } },
                   h("input", { type: "checkbox", checked, onChange: (e) => setChecked(e.target.checked) }),
                   h("span", { style: S.p }, "我已阅读并同意以上五条，确认仅用于成年人的虚构文学创作。"),
@@ -354,7 +368,9 @@ window.__ModuleLoader__.load({
         const list = paths.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
         return run(
           () => remote.importSamples(sessionId, {
-            profileId: state.profileId || "main",
+            ...(overwrite ? target : {
+              createNew: true, expectedProfileRevision: 0, workspace: state.workspace,
+            }),
             name: profileName.trim() || undefined,
             paths: list,
           }),
@@ -365,7 +381,7 @@ window.__ModuleLoader__.load({
       const learningTab = h("div", null,
         h("div", { style: S.card },
           h("div", { style: S.h }, "导入文本样本"),
-          h("div", { style: S.p }, "贴本地文件路径，一行一个（≤5 个，单个 ≤2MB，UTF-8）。只做本地统计：不复制原文、不记录完整路径、不联网。"),
+          h("div", { style: S.p }, "贴本地文件路径，一行一个（最多 5 个，合计 ≤2 MiB，UTF-8）。只做本地统计：不复制原文、不记录完整路径、不联网。"),
           h("div", { style: S.warnBox }, "注意：启用后，生成的写法简报会随系统提示发送给当前模型供应商；原文不会。请只导入你自己或你有权使用的文本——简报是抽象统计，不复现他人作品的独特表达。"),
           h("textarea", {
             style: { ...S.input, minHeight: 64 },
@@ -373,9 +389,13 @@ window.__ModuleLoader__.load({
             value: paths, onChange: (e) => setPaths(e.target.value),
           }),
           h("div", { style: { ...S.row, marginTop: 8 } },
-            h("input", { style: { ...S.input, flex: 1 }, placeholder: "档案名（可空，默认 main）", value: profileName, onChange: (e) => setProfileName(e.target.value) }),
-            h(Btn, { kind: "primary", disabled: busy || !paths.trim(), onClick: importNow }, busy ? "分析中…" : "导入并分析"),
+            h("input", { style: { ...S.input, flex: 1 }, placeholder: overwrite ? "保留原名或输入新名称" : "新档案名（可空）", value: profileName, onChange: (e) => setProfileName(e.target.value) }),
+            h(Btn, { kind: "primary", disabled: busy || !paths.trim(), onClick: importNow }, busy ? "分析中…" : overwrite ? "覆盖并启用" : "导入并分析"),
           ),
+          editor ? h("label", { style: { ...S.row, ...S.small, marginTop: 8 } },
+            h("input", { type: "checkbox", disabled: busy, checked: overwrite, onChange: e => setOverwrite(e.target.checked) }),
+            `覆盖「${editor.name}」r${editor.revision} 的样本和简报（默认新建）`,
+          ) : h("div", { style: S.small }, "导入将新建档案。"),
         ),
         h("div", { style: S.card },
           h("div", { style: S.h }, "已有档案"),
@@ -388,8 +408,8 @@ window.__ModuleLoader__.load({
                     h("div", { style: S.small }, `${p.chars} 字 · ${p.sources} 个来源 · 建议档位 ${p.suggestedTier ?? "-"} · ${p.enabled ? "启用" : "停用"}`),
                   ),
                   h("div", { style: { ...S.row, gap: 6 } },
-                    h(Btn, { onClick: () => run(() => remote.selectProfile(sessionId, { profileId: p.id }), "已选用该档案") }, "选用"),
-                    h(Btn, { kind: "danger", onClick: () => run(() => remote.deleteProfile(sessionId, { profileId: p.id }), "已删除") }, "删除"),
+                    h(Btn, { disabled: busy, onClick: () => run(() => remote.selectProfile(sessionId, { profileId: p.id, workspace: state.workspace }), "已选用该档案") }, "选用"),
+                    h(Btn, { kind: "danger", disabled: busy, onClick: () => run(() => remote.deleteProfile(sessionId, { profileId: p.id, expectedProfileRevision: p.revision, workspace: state.workspace }), "已删除") }, "删除"),
                   ),
                 ),
               ))),
@@ -399,13 +419,13 @@ window.__ModuleLoader__.load({
           h("div", { style: S.p }, "可以手改。简报只描述写法（句长、对话占比、视角、感官偏好），不要粘剧情简介或露骨片段。"),
           h("textarea", {
             style: { ...S.input, minHeight: 120 },
-            value: briefDraft, onChange: (e) => setBriefDraft(e.target.value),
+            maxLength: 600, value: briefDraft, onChange: (e) => setBriefDraft(e.target.value),
           }),
           h("div", { style: { ...S.row, marginTop: 8, justifyContent: "space-between" } },
             h("span", { style: S.small }, `${briefDraft.length} / 600`),
             h("div", { style: { ...S.row, gap: 6 } },
-              h(Btn, { disabled: busy || !state.profileId, onClick: () => run(() => remote.saveProfile(sessionId, { profileId: state.profileId, brief: briefDraft, enabled: true, expectedProfileRevision: state.profileRevision ?? undefined }), "简报已保存") }, "保存并启用"),
-              h(Btn, { disabled: busy || !state.profileId, onClick: () => run(() => remote.saveProfile(sessionId, { profileId: state.profileId, enabled: false }), "简报已停用") }, "停用"),
+              h(Btn, { disabled: busy || !editor || briefDraft.length > 600, onClick: () => run(() => remote.saveProfile(sessionId, { ...target, ...(briefDraft === editor.brief ? {} : { brief: briefDraft }), enabled: true }), "简报已保存") }, "保存并启用"),
+              h(Btn, { disabled: busy || !editor?.enabled, onClick: () => run(() => remote.saveProfile(sessionId, { ...target, enabled: false }), "简报已停用") }, "停用"),
             ),
           ),
         ),
@@ -434,11 +454,11 @@ window.__ModuleLoader__.load({
           h("textarea", {
             style: { ...S.input, minHeight: 90 },
             placeholder: "例如：多用短句；减少心理独白；对话里保留方言。",
-            value: customDraft, onChange: (e) => setCustomDraft(e.target.value),
+            maxLength: 2000, value: customDraft, onChange: (e) => setCustomDraft(e.target.value),
           }),
           h("div", { style: { ...S.row, marginTop: 8, justifyContent: "space-between" } },
             h("span", { style: S.small }, `${customDraft.length} / 2000`),
-            h(Btn, { kind: "primary", disabled: busy || !state.profileId, onClick: () => run(() => remote.saveProfile(sessionId, { profileId: state.profileId, custom: customDraft, expectedProfileRevision: state.profileRevision ?? undefined }), "自定义要求已保存") }, "保存要求"),
+            h(Btn, { kind: "primary", disabled: busy || !editor, onClick: () => run(() => remote.saveProfile(sessionId, { ...target, custom: customDraft }), "自定义要求已保存") }, "保存要求"),
           ),
         ),
       );

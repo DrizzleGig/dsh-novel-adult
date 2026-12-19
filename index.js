@@ -4,10 +4,10 @@
  * 架构（见 docs/方案-adult-2026-11-28.md）：
  * - 设备级 Host 插件：工具注册一次，所有会话可见；
  * - 写作模式、档位、提示词注入都**按 Agent 隔离**：
- *   Agent 创建时用 `agent.ctx` 注册三段提示词（只对该 Agent 生效，销毁即回滚），
+ *   Agent 创建时用 `agent.ctx` 注册五段提示词（只对该 Agent 生效，销毁即回滚），
  *   段文本是每次装配求值的函数，读的是工具广播的同一个可变对象；
- * - 默认关闭；首次启用必须先完成 `adult_consent` 确认；
- * - 只写 `$DSH_HOME/dsh-novel-adult/state.json`，不碰其它插件目录、不发网络请求。
+ * - 默认关闭；首次启用必须先在面板确认；
+ * - 会话状态写入 `$DSH_HOME/dsh-novel-adult/state.json`，档案归属当前工作区，不碰其它插件目录、不发网络请求。
  *
  * 这里不实现也不鼓励任何绕过模型/平台审核的能力：插件只提供写作方向与合规边界，
  * 云端模型拒答是预期现象。
@@ -16,7 +16,7 @@
  * 监听、之后才放出排队的输入——所以监听里 await 一次状态读取不会让首轮装配漏段。
  */
 
-import { createStore, effectiveMode, profileCache } from "./lib/state.js";
+import { createStore, workspaceKey } from "./lib/state.js";
 import { registerAgentSections } from "./lib/prompt.js";
 import { buildTools } from "./lib/tools.js";
 import { createSessionRegistry } from "./lib/sessions.js";
@@ -26,7 +26,7 @@ import { DEFAULT_TIER } from "./lib/constants.js";
 export const name = "novel-adult";
 
 /** 需要宿主提供的能力：工具注册表、提示词注册表。 */
-export const inject = ["tools", "systemPrompt"];
+export const inject = ["tools", "systemPrompt", "workingDirectory"];
 
 /**
  * 造一个插件实例（测试可注入 store，生产走默认的 DSH_HOME）。
@@ -65,28 +65,29 @@ export function createAdultPlugin(options = {}) {
       ctx.effect(() => ctx.tools.register(definition), `novel-adult.tool(${definition.name})`);
     }
 
-    // 2) 每个 Agent 创建时，按它的会话状态注册三段提示词。
-    //    子 Agent 也会走这里：它们默认关闭，三段渲染为空，不占 token。
+    // 2) 每个 Agent 创建时，按它的会话状态注册五段提示词。
+    //    子 Agent 也会走这里：它们默认关闭，五段渲染为空，不占 token。
     ctx.on("agent/created", async (payload) => {
       const agent = payload?.agent;
       if (!agent?.ctx?.systemPrompt) return;
       const sessionId = String(agent.session?.id ?? agent.sessionId ?? "");
 
-      let mode = { enabled: false, tier: DEFAULT_TIER, blocked: true, revision: 0, brief: "", custom: "" };
+      const directory = ctx.workingDirectory;
+      const mode = { enabled: false, tier: DEFAULT_TIER, blocked: true, revision: 0, brief: "", custom: "", workspace: null };
       try {
-        const state = await store.read();
+        if (directory?.get) {
+          mode.workspace = workspaceKey(directory.get(agent.session));
+        } else if (directory?.ensure) {
+          mode.workspace = workspaceKey(await directory.ensure(agent));
+        }
+      } catch {
+        // 目录未就绪时不恢复档案，面板确认目录后再同步。
+      }
+      sessions.register(agent, sessionId, mode);
+      try {
+        const state = await sessions.initialize(store, sessionId, mode);
         lastStateError = state.readError ?? null;
         runtime.lastStateError = lastStateError;
-        const effective = effectiveMode(state, sessionId);
-        const cached = profileCache(state, sessionId);
-        mode = {
-          enabled: effective.enabled,
-          tier: effective.tier,
-          blocked: effective.blocked,
-          revision: Number(state.revision ?? 0),
-          brief: cached.brief,
-          custom: cached.custom,
-        };
       } catch (error) {
         // 读不出来就保持关闭（blocked），并把原因记下来给 adult_status 看。
         lastStateError = error?.message ?? String(error);
@@ -97,8 +98,9 @@ export function createAdultPlugin(options = {}) {
         }
       }
 
-      sessions.register(agent, sessionId, mode);
-      registerAgentSections(agent.ctx, mode);
+      registerAgentSections(agent.ctx, mode, directory?.get
+        ? () => workspaceKey(directory.get(agent.session))
+        : undefined);
     });
 
     // 3) Agent 销毁时只摘掉它自己那一份，同会话的其它 Agent 不受影响。

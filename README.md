@@ -2,13 +2,13 @@
 
 [![npm version](https://img.shields.io/npm/v/dsh-novel-adult)](https://www.npmjs.com/package/dsh-novel-adult)
 [![license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/DrizzleGig/dsh-novel-adult/blob/main/LICENSE)
-[![stars](https://img.shields.io/github/stars/DrizzleGig/dsh-novel-adult)](https://github.com/DrizzleGig/dsh-novel-adult/stargazers)
+[![stars](https://img.shields.io/github/stars/DrizzleGig/dsh-novel-adult?style=social)](https://github.com/DrizzleGig/dsh-novel-adult/stargazers)
 
 面向 **成人向长篇小说与成熟主题文学创作** 的 DSH 插件：右侧栏一个面板，开关写作模式、四档场景强度、成人向使用确认、作品样本文风学习、提示词预览；**严格禁止任何涉及未成年人的内容**。
 
 > 定位原文：面向成人向长篇小说与成熟主题文学创作的辅助工具，支持详细的情色描写与文学性暴力描写，严格禁止任何涉及未成年人的内容。
 
-> 当前版本：**0.2.3（已发布）**。
+> 当前版本：**0.2.4**。
 
 ## 它做什么
 
@@ -38,13 +38,15 @@
 
 ## 使用
 
+**升级至 0.2.4** 后，请在「写作」页重新选用原档案。旧版会话缓存缺少工作区归属，不会自动注入。工作区里的档案文件仍然保留。
+
 1. 打开右侧栏的 **成人写作** 页（或点会话标题栏的按钮）。
 2. `认证` 页读完五条，勾选并确认——**模型调 `adult_consent(accepted:true)` 会被拒绝**，这是故意的。
 3. `写作` 页打开本会话开关，选档位。
-4. （可选）`学习` 页贴一个或多个本地文本路径，生成写法简报；之后在 `写作` 页选用该档案。
+4. （可选）`学习` 页贴一个或多个本地文本路径，生成写法简报。导入默认新建并选用档案。覆盖已有档案前，请核对名称和修订号，再勾选覆盖。
 5. `提示词` 页随时核对「下一次装配会注入什么」。
 
-对话里也能用工具完成（除确认外）：`adult_status`、`adult_mode`、`adult_check_character`、`adult_consent`（仅撤销）。
+对话里也能用工具完成（除确认外）：`adult_status`、`adult_mode`、`adult_check_character`、`adult_consent`（仅撤销）。角色校验每批最多 200 人，超限请分批提交。
 
 ### 档位
 
@@ -62,7 +64,7 @@
 | 数据 | 位置 | 说明 |
 |---|---|---|
 | 开关、档位、确认、档案绑定、简报缓存 | `$DSH_HOME/dsh-novel-adult/state.json` | 原子写 + 进程内写锁 + 损坏备份回落 |
-| 写作档案（指标 + 简报 + 来源清单） | `<工作区>/.dsh-novel-adult/profiles/<id>.json` | 不存正文、不存完整路径；带 revision 防覆盖 |
+| 写作档案（指标 + 简报 + 来源清单） | `<工作区>/.dsh-novel-adult/profiles/<id>.json` | 不存正文、不存完整路径；同一进程内校验修订号 |
 | 面板底色偏好 | 浏览器 `localStorage` | 只存一个主题 id |
 | 导入的原始文本 | 你自己的文件 | 只读一次做统计，不复制 |
 
@@ -71,9 +73,9 @@
 ## 已知限制（0.2.x）
 
 - **单进程写锁**：同一 `$DSH_HOME` 被多个 DSH 进程同时写时可能丢更新。
-- **导入格式**：只认 UTF-8 文本，单文件 ≤2MB、≤5 个；GBK / DOCX / EPUB 需先转码（0.3 支持）。
+- **导入格式**：只认 UTF-8 文本，每次最多 5 份，合计不超过 2 MiB。空白或超限会拒绝整批导入。GBK / DOCX / EPUB 请先转换为 UTF-8 文本。
 - **分析是同步的**：很大的文件会让面板慢一下；0.3 改 worker + 取消。
-- **档案无并发修订校验**：两个面板同时编辑可能后写覆盖。
+- **档案编辑**：同一宿主进程会检查修订冲突。其他会话可保留旧快照，重新选用后更新。停用或删除会清除同工作区相关会话的注入缓存。请避免多个进程同时编辑同一档案。
 - **预览只含本插件贡献的段落**，不是宿主最终完整系统提示。
 - **模型层不可控**：插件不承诺任何模型在任何输入下都不拒答；自定义要求也只能加在边界之后，不能解除边界。
 
@@ -85,7 +87,7 @@
 
 ## 共同作者
 
-**0.2.1 共同作者：[MiyueWinter](https://github.com/MiyueWinter)** —— 文案、测试、设计与开发。
+**0.2.1 共同作者：[@MiyueWinter](https://github.com/MiyueWinter)** —— 文案、测试、设计与开发。
 
 ## 喜欢它？
 
