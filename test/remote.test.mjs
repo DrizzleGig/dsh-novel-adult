@@ -42,13 +42,33 @@ async function setup() {
 
 const cleanup = (workspace) => rm(workspace, { recursive: true, force: true });
 
+test("网关返回可序列化的业务码，直接调用保留异常语义", async t => {
+  const { ctx, remote, workspace } = await setup();
+  t.after(() => cleanup(workspace));
+  const api = ctx.provided.adultPanel;
+  const blocked = await api.setMode("s1", { enabled: true });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.code, "CONSENT_REQUIRED");
+  assert.match(blocked.message, /认证/);
+  const original = { profileId: "main", brief: "初稿", expectedProfileRevision: 0 };
+  await api.saveProfile("s1", original);
+  const conflict = JSON.parse(JSON.stringify(await api.saveProfile("s1", original)));
+  assert.deepEqual(Object.keys(conflict).sort(), ["code", "message", "ok"]);
+  assert.equal(conflict.code, "REVISION_CONFLICT");
+  assert.equal(conflict.ok, false);
+  await assert.rejects(remote.saveProfile("s1", original), { code: "REVISION_CONFLICT" });
+  assert.equal((await api.syncStatus("absent", {})).code, "SESSION_NOT_FOUND");
+  remote.status = async () => { throw new Error("unexpected"); };
+  await assert.rejects(api.status("s1"), /unexpected/);
+});
+
 test("构造时注册服务、绑定 typertRemote 并登记 descriptor", async () => {
   const { ctx } = await setup();
   assert.ok(ctx.provided.adultPanel, "必须 ctx.provide('adultPanel')");
   assert.equal(ctx.provided.adultPanel.typertRemote.namespace, "adultPanel");
   assert.equal(ctx.registered.length, 1);
   assert.equal(ctx.registered[0].package, "dsh-novel-adult");
-  assert.equal(ctx.registered[0].invocations.length, 9);
+  assert.equal(ctx.registered[0].invocations.length, 10);
 });
 
 test("未确认时 status 显示阻断，setMode 被拒绝", async () => {

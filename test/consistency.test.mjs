@@ -281,3 +281,50 @@ test("旧版无工作区归属的缓存不注入，重新选用后可恢复", as
   assert.ok(render("a").includes(first.brief));
   assert.equal((await r.previewPrompt("a")).composed, render("a"));
 });
+
+test("面板快照与实际装配一致，未绑定档案仍有边界、强度和写作段", async t => {
+  const { r, render } = await fixture(t);
+  const plain = await r.status("a");
+  assert.equal(plain.preview.composed, render("a"));
+  assert.equal(plain.preview.sections.filter(s => s.text).length, 3);
+  await r.saveProfile("a", first);
+  const bound = await r.selectProfile("a", main);
+  assert.equal(bound.preview.sections.filter(s => s.text).length, 5);
+  assert.equal(bound.preview.composed, render("a"));
+  assert.equal(bound.preview.hash, (await r.previewPrompt("a")).hash);
+});
+
+test("同步检查跳过未变化的磁盘读取，工具切档和跨会话撤销均返回完整快照", async t => {
+  const { store, r, open, tool, render } = await fixture(t);
+  await open("b");
+  const initial = await r.status("a");
+  const read = store.read;
+  store.read = () => assert.fail("版本相同时不应读盘");
+  try {
+    assert.deepEqual(await r.syncStatus("a", initial), { ok: true, unchanged: true });
+  } finally {
+    store.read = read;
+  }
+  await tool("a", "adult_mode", { tier: "L3" });
+  const changed = await r.syncStatus("a", initial);
+  assert.equal(changed.tier, "L3");
+  assert.equal(changed.preview.composed, render("a"));
+  await tool("b", "adult_consent", { accepted: false });
+  const blocked = await r.syncStatus("a", changed);
+  assert.equal(blocked.enabled, false);
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.preview.chars, 0);
+  assert.equal(render("a"), "");
+});
+
+test("切工作区时即使状态修订相同也不能沿用旧预览", async t => {
+  const { r, root, dirs } = await fixture(t);
+  await r.saveProfile("a", first);
+  const bound = await r.selectProfile("a", main);
+  dirs.a = path.join(root, "other");
+  await mkdir(dirs.a);
+  const next = await r.syncStatus("a", bound);
+  assert.equal(next.workspace, dirs.a);
+  assert.equal(next.profileId, null);
+  assert.equal(next.preview.composed.includes(first.custom), false);
+});

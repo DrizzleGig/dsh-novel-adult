@@ -25,6 +25,7 @@ window.__ModuleLoader__.load({
         invoke("deleteProfile", [param("options", obj)]),
         invoke("selectProfile", [param("options", obj)]),
         invoke("previewPrompt", []),
+        invoke("syncStatus", [param("options", obj)]),
       ],
     };
 
@@ -154,10 +155,16 @@ window.__ModuleLoader__.load({
     }
 
     function Btn({ children, onClick, kind, disabled, style }) {
-      return h("button", { style: { ...S.btn(kind), ...(disabled ? { opacity: 0.55, cursor: "default" } : {}), ...style }, onClick: disabled ? undefined : onClick }, children);
+      return h("button", { disabled: !!disabled, style: { ...S.btn(kind), ...(disabled ? { opacity: 0.55, cursor: "default" } : {}), ...style }, onClick }, children);
     }
 
     /* ---------- 主面板 ---------- */
+    function withoutDraft(prev, key) {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    }
+
     function Panel(props) {
       return h(SessionPanel, { ...props, key: props.sessionId });
     }
@@ -172,17 +179,17 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false);
       const [toast, setToast] = useState(null);
       const alive = useRef(true);
-      // 每次请求拿一个号；回来的号不是最新的就丢掉，避免切会话后旧响应覆盖新状态。
+      const root = useRef(null);
+      const latest = useRef(null);
       const seq = useRef(0);
-      const previewSeq = useRef(0);
-
+      const writing = useRef(false);
+      const reading = useRef(false);
+      const [syncError, setSyncError] = useState("");
       const [checked, setChecked] = useState(false);
       const [paths, setPaths] = useState("");
       const [profileName, setProfileName] = useState("");
       const [overwrite, setOverwrite] = useState(false);
-      const [briefDraft, setBriefDraft] = useState("");
-      const [customDraft, setCustomDraft] = useState("");
-      const [preview, setPreview] = useState(null);
+      const [drafts, setDrafts] = useState({});
       const [openSection, setOpenSection] = useState("");
 
       const say = useCallback((msg) => {
@@ -191,74 +198,93 @@ window.__ModuleLoader__.load({
       }, []);
 
       const display = useCallback((snap) => {
+        if (snap?.sessionId !== sessionId || !snap.preview) throw new Error("请重启宿主以加载新版成人写作面板。");
+        const prev = latest.current;
+        latest.current = snap;
         setState(snap);
-        setBriefDraft(snap.editor?.brief ?? "");
-        setCustomDraft(snap.editor?.custom ?? "");
-        setChecked(false);
-        setOverwrite(false);
-        previewSeq.current++;
-        setPreview(null);
-      }, []);
-
-      const load = useCallback(async () => {
-        if (!remote || !sessionId) {
-          setError("面板服务还没挂载（remote.adultPanel 未注册）；请刷新页面或重装插件。");
-          setPhase("error");
-          return;
+        setPhase("ready");
+        setSyncError("");
+        if (prev?.termsHash !== snap.termsHash || prev?.consent.accepted !== snap.consent.accepted) setChecked(false);
+        if (prev?.workspace !== snap.workspace || prev?.profileId !== snap.profileId ||
+            prev?.editor?.revision !== snap.editor?.revision) setOverwrite(false);
+        if (prev && prev.workspace !== snap.workspace) {
+          setPaths("");
+          setProfileName("");
         }
+      }, [sessionId]);
+
+      // 写请求优先。后台检查不会打断保存，也不清掉用户尚未处理的冲突提示。
+      const load = useCallback(async (background = false) => {
+        if (writing.current || (background && reading.current)) return;
         const mine = ++seq.current;
+        reading.current = true;
         try {
-          const snap = unwrap(await remote.status(sessionId));
+          if (!remote || !sessionId) throw new Error("面板服务还没挂载，请刷新页面或重装插件。");
+          const prev = latest.current;
+          const snap = unwrap(background && prev
+            ? await remote.syncStatus(sessionId, { workspace: prev.workspace, stateRevision: prev.stateRevision })
+            : await remote.status(sessionId));
           if (!alive.current || mine !== seq.current) return;
-          display(snap);
-          setPhase("ready");
-          setError(null);
+          if (!snap?.unchanged) display(snap);
+          if (!background) setError(null);
+          setSyncError("");
         } catch (e) {
           if (!alive.current || mine !== seq.current) return;
-          setError(e?.code ? `${e.code}：${e.message}` : e?.message ?? String(e));
-          setPhase("error");
+          const message = e?.code ? e.code + " " + e.message : e?.message ?? String(e);
+          if (latest.current) setSyncError("状态同步失败，当前显示可能过期。" + message);
+          else { setError(message); setPhase("error"); }
+        } finally {
+          if (mine === seq.current) reading.current = false;
         }
       }, [remote, sessionId, display]);
 
       useEffect(() => {
         alive.current = true;
         load();
-        return () => { alive.current = false; };
+        return () => { alive.current = false; seq.current++; };
       }, [load]);
 
-      const run = useCallback(async (fn, msg) => {
+      useEffect(() => {
+        if (phase !== "ready") return;
+        const node = root.current;
+        const sync = () => {
+          if (document.visibilityState !== "hidden" && node?.getClientRects().length) load(true);
+        };
+        const observer = typeof IntersectionObserver === "function"
+          ? new IntersectionObserver(entries => { if (entries.some(x => x.isIntersecting)) sync(); })
+          : null;
+        if (node) observer?.observe(node);
+        window.addEventListener("focus", sync);
+        document.addEventListener("visibilitychange", sync);
+        const timer = window.setInterval(sync, 1500);
+        return () => {
+          observer?.disconnect();
+          window.clearInterval(timer);
+          window.removeEventListener("focus", sync);
+          document.removeEventListener("visibilitychange", sync);
+        };
+      }, [load, phase]);
+
+      const run = useCallback(async (fn, msg, savedKey) => {
+        if (writing.current) return;
+        writing.current = true;
+        reading.current = false;
         setBusy(true);
         setError(null);
         const mine = ++seq.current;
         try {
           const next = unwrap(await fn());
-          if (!alive.current || mine !== seq.current) return null;
-          if (next?.sessionId) display(next);
+          if (!alive.current || mine !== seq.current) return;
+          display(next);
+          if (savedKey) setDrafts(prev => withoutDraft(prev, savedKey));
           if (msg) say(msg);
-          return next;
         } catch (e) {
-          if (alive.current && mine === seq.current) setError(e?.code ? `${e.code}：${e.message}` : e?.message ?? String(e));
-          return null;
+          if (alive.current && mine === seq.current) setError(e?.code ? e.code + " " + e.message : e?.message ?? String(e));
         } finally {
-          if (alive.current && mine === seq.current) setBusy(false);
+          writing.current = false;
+          if (alive.current) setBusy(false);
         }
       }, [say, display]);
-
-      const loadPreview = useCallback(async () => {
-        if (!remote || !sessionId) return;
-        const mine = ++previewSeq.current;
-        try {
-          const p = unwrap(await remote.previewPrompt(sessionId));
-          if (alive.current && mine === previewSeq.current) setPreview(p);
-        } catch (e) {
-          if (alive.current && mine === previewSeq.current) setError(e?.message ?? String(e));
-        }
-      }, [remote, sessionId]);
-
-      useEffect(() => {
-        if (tab === "prompt" && state) loadPreview();
-        return () => { previewSeq.current++; };
-      }, [tab, state, loadPreview]);
 
       const setMode = (patch) => run(() => remote.setMode(sessionId, patch), "已更新");
 
@@ -273,7 +299,7 @@ window.__ModuleLoader__.load({
         return h("div", { style: rootStyle },
           h("div", { style: S.head }, h("span", { style: S.title }, "成人写作"), h(Dot, { on: false })),
           h("div", { style: S.errBox }, error ?? "加载失败"),
-          h(Btn, { onClick: load }, "重试"),
+          h(Btn, { onClick: () => load() }, "重试"),
         );
       }
 
@@ -281,7 +307,42 @@ window.__ModuleLoader__.load({
       const on = state.enabled === true && !blocked;
       const profiles = Array.isArray(state.profiles) ? state.profiles : [];
       const editor = state.editor;
+      const preview = state.preview;
+      const staleProfile = editor && editor.revision !== state.profileRevision;
       const target = { profileId: state.profileId, expectedProfileRevision: editor?.revision, workspace: state.workspace };
+
+      // 草稿只留在当前面板内存中。换档案时分别保留，保存某一项不影响另一项。
+      const draftKey = (id, field) => JSON.stringify([sessionId, state.workspace, id, field]);
+      function fieldEditor(field) {
+        const key = draftKey(state.profileId, field);
+        const draft = drafts[key];
+        const stored = editor?.[field] ?? "";
+        const conflict = !!draft && draft.base !== stored && draft.text !== stored;
+        const edit = (text, rebase = false) => {
+          setDrafts(prev => {
+            if (text === stored) return withoutDraft(prev, key);
+            const base = rebase ? stored : prev[key]?.base ?? stored;
+            return { ...prev, [key]: { text, base } };
+          });
+        };
+        return {
+          key, conflict,
+          input: { disabled: busy || !editor, value: draft?.text ?? stored, onChange: e => edit(e.target.value) },
+          notice: draft ? h("div", { style: conflict ? S.warnBox : S.small },
+            conflict ? h("div", null,
+              h("div", null, "REVISION_CONFLICT · 该字段已有新版本。下方是已保存的内容，上方保留你的草稿。"),
+              h("pre", { style: { ...S.mono, maxHeight: 160, overflow: "auto" } }, stored || "（空）"),
+              h(Btn, { disabled: busy, onClick: () => edit(draft.text, true) }, "保留草稿，稍后保存"),
+            ) : "草稿未保存 ",
+            h(Btn, { disabled: busy, onClick: () => edit(stored) }, "放弃草稿并载入已保存内容"),
+          ) : null,
+        };
+      }
+      const brief = fieldEditor("brief");
+      const custom = fieldEditor("custom");
+      const hasDraft = id => !!(drafts[draftKey(id, "brief")] || drafts[draftKey(id, "custom")]);
+      const briefDraft = brief.input.value;
+      const customDraft = custom.input.value;
 
       /* ---- 写作 ---- */
       const writingTab = h("div", null,
@@ -390,7 +451,7 @@ window.__ModuleLoader__.load({
           }),
           h("div", { style: { ...S.row, marginTop: 8 } },
             h("input", { style: { ...S.input, flex: 1 }, placeholder: overwrite ? "保留原名或输入新名称" : "新档案名（可空）", value: profileName, onChange: (e) => setProfileName(e.target.value) }),
-            h(Btn, { kind: "primary", disabled: busy || !paths.trim(), onClick: importNow }, busy ? "分析中…" : overwrite ? "覆盖并启用" : "导入并分析"),
+            h(Btn, { kind: "primary", disabled: busy || !paths.trim() || (overwrite && hasDraft(state.profileId)), onClick: importNow }, busy ? "分析中…" : overwrite ? "覆盖并启用" : "导入并分析"),
           ),
           editor ? h("label", { style: { ...S.row, ...S.small, marginTop: 8 } },
             h("input", { type: "checkbox", disabled: busy, checked: overwrite, onChange: e => setOverwrite(e.target.checked) }),
@@ -409,9 +470,10 @@ window.__ModuleLoader__.load({
                   ),
                   h("div", { style: { ...S.row, gap: 6 } },
                     h(Btn, { disabled: busy, onClick: () => run(() => remote.selectProfile(sessionId, { profileId: p.id, workspace: state.workspace }), "已选用该档案") }, "选用"),
-                    h(Btn, { kind: "danger", disabled: busy, onClick: () => run(() => remote.deleteProfile(sessionId, { profileId: p.id, expectedProfileRevision: p.revision, workspace: state.workspace }), "已删除") }, "删除"),
+                    h(Btn, { kind: "danger", disabled: busy || hasDraft(p.id), onClick: () => run(() => remote.deleteProfile(sessionId, { profileId: p.id, expectedProfileRevision: p.revision, workspace: state.workspace }), "已删除") }, "删除"),
                   ),
                 ),
+                hasDraft(p.id) ? h("div", { style: S.small }, "删除或覆盖前请先保存或放弃该档案的草稿。") : null,
               ))),
         ),
         h("div", { style: S.card },
@@ -419,12 +481,13 @@ window.__ModuleLoader__.load({
           h("div", { style: S.p }, "可以手改。简报只描述写法（句长、对话占比、视角、感官偏好），不要粘剧情简介或露骨片段。"),
           h("textarea", {
             style: { ...S.input, minHeight: 120 },
-            maxLength: 600, value: briefDraft, onChange: (e) => setBriefDraft(e.target.value),
+            maxLength: 600, ...brief.input,
           }),
+          brief.notice,
           h("div", { style: { ...S.row, marginTop: 8, justifyContent: "space-between" } },
             h("span", { style: S.small }, `${briefDraft.length} / 600`),
             h("div", { style: { ...S.row, gap: 6 } },
-              h(Btn, { disabled: busy || !editor || briefDraft.length > 600, onClick: () => run(() => remote.saveProfile(sessionId, { ...target, ...(briefDraft === editor.brief ? {} : { brief: briefDraft }), enabled: true }), "简报已保存") }, "保存并启用"),
+              h(Btn, { disabled: busy || !editor || brief.conflict || briefDraft.length > 600, onClick: () => run(() => remote.saveProfile(sessionId, { ...target, ...(briefDraft === editor.brief ? {} : { brief: briefDraft }), enabled: true }), "简报已保存", brief.key) }, "保存并启用"),
               h(Btn, { disabled: busy || !editor?.enabled, onClick: () => run(() => remote.saveProfile(sessionId, { ...target, enabled: false }), "简报已停用") }, "停用"),
             ),
           ),
@@ -437,7 +500,8 @@ window.__ModuleLoader__.load({
           h("div", { style: S.h }, "下一次装配会注入什么"),
           h("div", { style: S.p }, "这里显示本插件贡献的段落，与真实装配逐字一致；宿主的其它段落不在其中，所以这不是「最终完整系统提示」。关闭状态或未认证时全部为空。"),
           h("div", { style: { ...S.small, marginBottom: 6 } }, `${preview ? preview.chars : 0} 字符 · 档位 ${state.tier} · ${on ? "已启用" : "未启用"}`),
-          h(Btn, { onClick: loadPreview }, "刷新预览"),
+          staleProfile ? h("div", { style: S.warnBox }, "当前预览使用会话绑定的旧版本。编辑框显示最新档案或你的草稿。可到学习页重新选用档案。") : null,
+          h(Btn, { onClick: () => load(), disabled: busy }, "刷新预览"),
         ),
         (preview?.sections ?? []).map((sec) => h("div", { key: sec.key, style: S.card },
           h("div", { style: { ...S.row, justifyContent: "space-between", cursor: "pointer" }, onClick: () => setOpenSection(openSection === sec.key ? "" : sec.key) },
@@ -454,25 +518,26 @@ window.__ModuleLoader__.load({
           h("textarea", {
             style: { ...S.input, minHeight: 90 },
             placeholder: "例如：多用短句；减少心理独白；对话里保留方言。",
-            maxLength: 2000, value: customDraft, onChange: (e) => setCustomDraft(e.target.value),
+            maxLength: 2000, ...custom.input,
           }),
+          custom.notice,
           h("div", { style: { ...S.row, marginTop: 8, justifyContent: "space-between" } },
             h("span", { style: S.small }, `${customDraft.length} / 2000`),
-            h(Btn, { kind: "primary", disabled: busy || !editor, onClick: () => run(() => remote.saveProfile(sessionId, { ...target, custom: customDraft }), "自定义要求已保存") }, "保存要求"),
+            h(Btn, { kind: "primary", disabled: busy || !editor || custom.conflict, onClick: () => run(() => remote.saveProfile(sessionId, { ...target, custom: customDraft }), "自定义要求已保存", custom.key) }, "保存要求"),
           ),
         ),
       );
 
       const body = tab === "writing" ? writingTab : tab === "consent" ? consentTab : tab === "learning" ? learningTab : promptTab;
 
-      return h("div", { style: rootStyle },
+      return h("div", { ref: root, style: rootStyle },
         h("div", { style: S.head },
           h(Dot, { on, warn: blocked }),
           h("span", { style: S.title }, "成人写作"),
           h("span", { style: S.chip(blocked ? "warn" : on ? "ok" : "off") }, blocked ? "待认证" : on ? `已启用 ${state.tier}` : "已关闭"),
           h("div", { style: { flex: 1 } }),
           h(Btn, { onClick: () => setPaletteOpen((open) => !open), title: "切换底色" }, `${T.label} ▾`),
-          h(Btn, { onClick: load, disabled: busy }, "刷新"),
+          h(Btn, { onClick: () => load(), disabled: busy }, "刷新"),
         ),
         paletteOpen ? h("div", { style: { ...S.card, padding: 8, marginBottom: 8 } },
           h("div", { style: { ...S.small, marginBottom: 6 } }, "底色"),
@@ -499,6 +564,7 @@ window.__ModuleLoader__.load({
             )),
           ),
         ) : null,
+        syncError ? h("div", { style: S.warnBox }, syncError) : null,
         error ? h("div", { style: S.errBox }, error) : null,
         h("div", { style: S.tabs },
           [["writing", "写作"], ["consent", "认证"], ["learning", "学习"], ["prompt", "提示词"]].map(([id, label]) =>

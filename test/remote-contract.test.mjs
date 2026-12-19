@@ -19,6 +19,7 @@ test("契约方法列表固定，顺序即面板调用顺序", () => {
     "deleteProfile",
     "selectProfile",
     "previewPrompt",
+    "syncStatus",
   ]);
   for (const descriptor of DESCRIPTORS) {
     assert.equal(descriptor.namespace, "adultPanel");
