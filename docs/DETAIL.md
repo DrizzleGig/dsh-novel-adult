@@ -1,22 +1,24 @@
 ﻿# dsh-novel-adult 实现说明（DETAIL）
 
-> 面向维护者。用户向说明看 `README.md`；设计与验收看 `docs/方案-adult-2026-11-28.md`。
+> 面向维护者。使用说明见 [README](../README.md)，版本变化见 [CHANGELOG](../CHANGELOG.md)。
 
 ## 运行时结构
 
 ```
-profile ── cordis.patch.yml 插入一行 dsh-novel-adult
+profile ── cordis.patch.yml 注册 dsh-novel-adult 与 dsh-novel-adult/remote
              │
              ├── index.js  apply(ctx)
              │     ├── ctx.effect(() => ctx.tools.register(def)) × 4      设备级工具
-             │     ├── ctx.on("agent/created")  → agent.ctx 注册 3 段提示词  每会话隔离
+             │     ├── ctx.on("agent/created")  → agent.ctx 注册 5 段提示词  每会话隔离
              │     └── ctx.on("agent/disposed") → 清理 sessions 表
              │
              └── lib/
                    constants.js  档位 / 政策版本 / 段序号 / 错误码
                    state.js      state.json：原子写、写锁、损坏回退、会话裁剪
                    sessions.js   Agent 实例 → 可变模式对象（WeakMap）+ 同会话广播
-                   prompt.js     P1/P2/P3 文本 + registerAgentSections
+                   prompt.js     创作边界、场景强度、写法简报、叙事技巧、作者要求
+                   remote.js     面板服务、档案读写和会话快照
+                   profile.js    工作区档案与修订检查
                    policy.js     年龄确定性校验 + 场景线索提示
                    tools.js      四个工具定义
 ```
@@ -30,7 +32,7 @@ profile ── cordis.patch.yml 插入一行 dsh-novel-adult
 ## 身份与状态归属
 
 - **内存态**以 Agent 对象为键（WeakMap）：同会话的两个 Agent 各持各的对象，互不覆盖。
-- **持久化**以 sessionId 为键：写盘成功后 roadcast 到该会话下所有 Agent，保证同会话内一致。
+- **持久化**以 sessionId 为键：写盘成功后同步所有已登记的 Agent。
 - **blocked** 是设备级政策标记（未确认 / 政策版本不一致 / 确认被撤销），优先级高于 enabled，为真时段落文本直接返回空。
 
 ## 状态机（每会话）
@@ -40,8 +42,8 @@ off ──adult_mode({enabled:true})──▶ on(tier)
  ▲                                     │
  └──adult_mode({enabled:false})────────┘
 
-设备级阻断：consent 未确认 / policyVersion 与 POLICY_VERSION 不一致
-  → 任何会话都不能启用；已登记的会话在下次 Agent 创建时读到 enabled=false
+设备级阻断条件包括未确认、政策版本过期、条款版本或指纹不匹配。
+撤销成功后立即同步活动会话，再次确认后需手动开启。
 ```
 
 角色校验失败**不改**任何全局状态；它是单次调用的结果。
@@ -52,10 +54,10 @@ off ──adult_mode({enabled:true})──▶ on(tier)
 {
   "schemaVersion": 1,
   "revision": 2,
-  "policy": { "currentVersion": "1.0.0" },
-  "consent": { "accepted": true, "policyVersion": "1.0.0", "acceptedAt": "...", "revokedAt": null },
-  "defaults": { "enabled": false, "tier": "L1" },
-  "sessions": { "<sessionId>": { "enabled": true, "tier": "L3", "updatedAt": "..." } },
+  "policy": { "currentVersion": "1.1.0" },
+  "consent": { "accepted": false, "policyVersion": null, "termsVersion": null, "termsHash": null, "acceptedAt": null, "revokedAt": null },
+  "defaults": { "tier": "L1" },
+  "sessions": { "<sessionId>": { "enabled": false, "tier": "L3", "updatedAt": "..." } },
   "updatedAt": "..."
 }
 ```
@@ -68,9 +70,11 @@ off ──adult_mode({enabled:true})──▶ on(tier)
 
 - `state.test.mjs`：默认值、坏 JSON 备份、版本不支持、revision、并发、裁剪、写失败。
 - `policy.test.mjs`：年龄解析、四种状态、批量聚合、场景线索提示。
-- `prompt.test.mjs`：空/非空、四档差异、硬边界条款、注册三段与序号。
+- `prompt.test.mjs`：空/非空、四档差异、硬边界条款、注册五段与序号。
 - `tools.test.mjs`：门禁、拒绝码、会话隔离、切档、撤销确认。
-- `plugin.test.mjs`：apply 注册、agent/created 注入、两会话隔离、新会话继承默认、销毁清理。
+- `plugin.test.mjs`：apply 注册、agent/created 注入、两会话隔离、仅继承默认档位、销毁清理。
+
+前端交互回归可单独执行 `node scripts/sidebar-smoke.mjs`。测试环境需能解析 Playwright、React 19、React DOM 和 esbuild，并有 Microsoft Edge。脚本使用无头 Edge，临时目录和模拟 DSH 槽位，复用插件实际服务。运行时插件不依赖这些测试库。
 
 ## 不变量
 
@@ -78,4 +82,4 @@ off ──adult_mode({enabled:true})──▶ on(tier)
 2. L4 不改变任何边界；提示词里不出现「绕过 / 解锁 / 不受限」。
 3. 年龄缺失 = 未验证，不默认成年；校验结果不签发许可。
 4. 拒绝分支只报类别，不给改法。
-5. 只写 `$DSH_HOME/dsh-novel-adult/`。
+5. 设备状态写入 `$DSH_HOME/dsh-novel-adult/`。工作区档案写入 `.dsh-novel-adult/profiles/`。面板底色保存在浏览器本地。

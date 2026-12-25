@@ -328,3 +328,56 @@ test("切工作区时即使状态修订相同也不能沿用旧预览", async t 
   assert.equal(next.profileId, null);
   assert.equal(next.preview.composed.includes(first.custom), false);
 });
+
+test("手写档案保存即选用，保持写作模式关闭、会话隔离与原有档案", async t => {
+  const { r, profiles, render, open, root } = await fixture(t);
+  await open("b");
+  await r.saveProfile("a", first);
+  await r.selectProfile("a", main);
+  const options = { createNew: true, workspace: root, name: "雾港", custom: "只用船长视角" };
+  const snap = await r.saveProfile("b", { ...options, profileId: "main" });
+  assert.notEqual(snap.profileId, "main");
+  assert.equal(snap.editor.revision, 1);
+  assert.equal(snap.editor.enabled, true);
+  assert.equal(snap.enabled, false);
+  assert.equal(snap.preview.chars, 0);
+  assert.deepEqual((await profiles.read(snap.profileId)).sources, []);
+  assert.equal((await profiles.read("main")).brief, first.brief);
+  assert.doesNotMatch(render("a"), /只用船长视角/);
+  await r.setMode("b", { enabled: true });
+  await open("b");
+  assert.match(render("b"), /只用船长视角/);
+  assert.equal((await r.status("b")).preview.composed, render("b"));
+  const second = await r.saveProfile("b", options);
+  assert.notEqual(second.profileId, snap.profileId);
+});
+
+test("手写建档拒绝空白、超长和过期工作区，状态失败时原档案仍有效", async t => {
+  const { r, root, fs, profiles, render } = await fixture(t);
+  await r.saveProfile("a", first);
+  await r.selectProfile("a", main);
+  const before = render("a");
+  const create = options => r.saveProfile("a", { createNew: true, custom: "新的视角", ...options });
+  await assert.rejects(create({ custom: "  " }), { code: "BAD_ARGS" });
+  await assert.rejects(create({ custom: "字".repeat(2001) }), { code: "BAD_ARGS" });
+  await assert.rejects(create({ workspace: path.join(root, "old") }), { code: "WORKSPACE_CHANGED" });
+  fs.makeRenameFail();
+  await assert.rejects(create({}), { code: "STATE_IO_FAILED" });
+  assert.deepEqual((await profiles.list()).map(p => p.id), ["main"]);
+  assert.equal(render("a"), before);
+});
+
+test("样本路径按工作区解析，允许带双引号，报错不显示绝对目录", async t => {
+  const { r, root, profiles } = await fixture(t);
+  const sample = "折痕里有一小粒盐。";
+  const name = "第一 章.txt";
+  await writeFile(path.join(root, name), sample);
+  const res = await r.importSamples("a", {
+    createNew: true, workspace: root, paths: [name, '"' + path.join(root, name) + '"'],
+  });
+  const data = await profiles.read(res.profileId);
+  assert.deepEqual(data.sources.map(s => s.name), [name, name]);
+  assert.ok(!JSON.stringify(data).includes(sample));
+  await assert.rejects(r.importSamples("a", { paths: ["missing.txt"] }),
+    error => error.code === "BAD_ARGS" && !error.message.includes(root) && error.message.includes("missing.txt"));
+});

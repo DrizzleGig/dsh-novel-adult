@@ -49,7 +49,7 @@ test("网关返回可序列化的业务码，直接调用保留异常语义", as
   const blocked = await api.setMode("s1", { enabled: true });
   assert.equal(blocked.ok, false);
   assert.equal(blocked.code, "CONSENT_REQUIRED");
-  assert.match(blocked.message, /认证/);
+  assert.match(blocked.message, /「确认」页/);
   const original = { profileId: "main", brief: "初稿", expectedProfileRevision: 0 };
   await api.saveProfile("s1", original);
   const conflict = JSON.parse(JSON.stringify(await api.saveProfile("s1", original)));
