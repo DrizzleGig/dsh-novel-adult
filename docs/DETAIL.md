@@ -9,14 +9,17 @@ profile ── cordis.patch.yml 注册 dsh-novel-adult 与 dsh-novel-adult/remot
              │
              ├── index.js  apply(ctx)
              │     ├── ctx.effect(() => ctx.tools.register(def)) × 4      设备级工具
-             │     ├── ctx.on("agent/created")  → agent.ctx 注册 5 段提示词  每会话隔离
+             │     ├── ctx.on("agent/created")  → agent.ctx 注册 6 段提示词  每会话隔离
+             │     ├── ctx.on("session/event")  → 当前会话的回合开始、回复与结束
              │     └── ctx.on("agent/disposed") → 清理 sessions 表
              │
              └── lib/
                    constants.js  档位 / 政策版本 / 段序号 / 错误码
                    state.js      state.json：原子写、写锁、损坏回退、会话裁剪
                    sessions.js   Agent 实例 → 可变模式对象（WeakMap）+ 同会话广播
-                   prompt.js     创作边界、场景强度、写法简报、叙事技巧、作者要求
+                   prompt.js     创作边界、场景强度、写法简报、叙事技巧、作者要求、本轮场景
+                   turn.js       临时要求、单次检查与中断状态
+                   review.js     样本可视化数据、文风差异和不确定性提示
                    remote.js     面板服务、档案读写和会话快照
                    profile.js    工作区档案与修订检查
                    policy.js     年龄确定性校验 + 场景线索提示
@@ -48,6 +51,13 @@ off ──adult_mode({enabled:true})──▶ on(tier)
 
 角色校验失败**不改**任何全局状态；它是单次调用的结果。
 
+## 单轮使用和版本
+
+- 只有同一会话对象的 `turn/start` 能领取临时任务。装配和预览不消费任务。检查只取没有工具调用的 `assistant/message` 文本块，在匹配的 `turn/end` 成功后给出结果。
+- DSH 按名字比较段落。空串更新使用 `replacement`，注销时使用 `retirement`。连续两轮使用相同内容时，回合编号使两次指令可区分。旧指令可能留在宿主历史中。
+- 文风分析 1.1.0 按 40 字及以上统计长句。偏差建议的最低差值分别为平均句长 4 字、段长 18 字、对话 12 个百分点、长句 10 个百分点。长度项还需偏离样本至少 30%。这些阈值只用于筛选值得核对的指标。
+- 档案新写入时保存最多 8 份平铺历史，旧文件没有历史时按空列表处理。恢复使用档案锁和预期版本，另存创建独立 ID。两者都在提交绑定前检查会话仍选用原档案。状态写入失败会尝试回滚档案文件。
+
 ## state.json
 
 ```json
@@ -70,9 +80,12 @@ off ──adult_mode({enabled:true})──▶ on(tier)
 
 - `state.test.mjs`：默认值、坏 JSON 备份、版本不支持、revision、并发、裁剪、写失败。
 - `policy.test.mjs`：年龄解析、四种状态、批量聚合、场景线索提示。
-- `prompt.test.mjs`：空/非空、四档差异、硬边界条款、注册五段与序号。
+- `prompt.test.mjs`：空/非空、四档差异、硬边界条款、注册六段与序号。
 - `tools.test.mjs`：门禁、拒绝码、会话隔离、切档、撤销确认。
 - `plugin.test.mjs`：apply 注册、agent/created 注入、两会话隔离、仅继承默认档位、销毁清理。
+
+- `consistency.test.mjs` 覆盖回合、工作区、恢复、另存、并发、回滚与缓存一致性。
+- `review.test.mjs` 覆盖分句、视角、低置信提示及手动对照输入边界。
 
 前端交互回归可单独执行 `node scripts/sidebar-smoke.mjs`。测试环境需能解析 Playwright、React 19、React DOM 和 esbuild，并有 Microsoft Edge。脚本使用无头 Edge，临时目录和模拟 DSH 槽位，复用插件实际服务。运行时插件不依赖这些测试库。
 

@@ -4,7 +4,7 @@
  * 架构（见 docs/方案-adult-2026-11-28.md）：
  * - 设备级 Host 插件：工具注册一次，所有会话可见；
  * - 写作模式、档位、提示词注入都**按 Agent 隔离**：
- *   Agent 创建时用 `agent.ctx` 注册五段提示词（只对该 Agent 生效，销毁即回滚），
+ *   Agent 创建时用 `agent.ctx` 注册六段提示词（只对该 Agent 生效，销毁即回滚），
  *   段文本是每次装配求值的函数，读的是工具广播的同一个可变对象；
  * - 默认关闭；首次启用必须先在面板确认；
  * - 会话状态写入 `$DSH_HOME/dsh-novel-adult/state.json`，档案归属当前工作区，不碰其它插件目录、不发网络请求。
@@ -65,8 +65,8 @@ export function createAdultPlugin(options = {}) {
       ctx.effect(() => ctx.tools.register(definition), `novel-adult.tool(${definition.name})`);
     }
 
-    // 2) 每个 Agent 创建时，按它的会话状态注册五段提示词。
-    //    子 Agent 也会走这里：它们默认关闭，五段渲染为空，不占 token。
+    // 2) 每个 Agent 创建时，按它的会话状态注册六段提示词。
+    //    子 Agent 也会走这里：它们默认关闭，六段渲染为空，不占 token。
     ctx.on("agent/created", async (payload) => {
       const agent = payload?.agent;
       if (!agent?.ctx?.systemPrompt) return;
@@ -101,6 +101,14 @@ export function createAdultPlugin(options = {}) {
       registerAgentSections(agent.ctx, mode, directory?.get
         ? () => workspaceKey(directory.get(agent.session))
         : undefined);
+    });
+
+    // turn/start 早于装配。同轮重试、工具步骤不能消耗临时要求。
+    ctx.on("session/event", (session, event) => {
+      if (!["turn/start", "assistant/message", "turn/end"].includes(event?.type)) return;
+      let workspace = null;
+      try { workspace = workspaceKey(ctx.workingDirectory?.get?.(session)); } catch { /* 目录不可确认 */ }
+      sessions.observe(session, event, workspace);
     });
 
     // 3) Agent 销毁时只摘掉它自己那一份，同会话的其它 Agent 不受影响。

@@ -70,12 +70,12 @@ test("档位文本里没有露骨样例，也没有真实可操作细节", () =>
   }
 });
 
-test("registerAgentSections 注册三段，名字与序号固定，文本函数读同一个可变对象", () => {
+test("registerAgentSections 注册六段，名字与序号固定，文本函数读同一个可变对象", () => {
   const agentCtx = fakeAgentCtx();
   const mode = { enabled: false, tier: "L1" };
   registerAgentSections(agentCtx, mode);
 
-  assert.equal(agentCtx.registered.length, 5);
+  assert.equal(agentCtx.registered.length, 6);
   const names = agentCtx.registered.map((item) => item.section.name);
   assert.deepEqual(names, [
     SECTIONS.policy.name,
@@ -83,9 +83,10 @@ test("registerAgentSections 注册三段，名字与序号固定，文本函数�
     SECTIONS.reference.name,
     SECTIONS.craft.name,
     SECTIONS.custom.name,
+    SECTIONS.scene.name,
   ]);
   const orders = agentCtx.registered.map((item) => item.section.order);
-  assert.deepEqual(orders, [4000, 6100, 6150, 6200, 6250]);
+  assert.deepEqual(orders, [4000, 6100, 6150, 6200, 6250, 6275]);
 
   for (const item of agentCtx.registered) {
     assert.equal(item.section.text(), "", "未启用时为空");

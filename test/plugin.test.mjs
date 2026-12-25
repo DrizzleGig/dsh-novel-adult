@@ -77,7 +77,7 @@ function consentedFiles(extra = {}) {
   return { "state.json": JSON.stringify(base), ...extra };
 }
 
-test("apply 注册四个工具，并在 Agent 创建时挂五段提示词", async () => {
+test("apply 注册四个工具，并在 Agent 创建时挂六段提示词", async () => {
   const { store } = makeStore();
   const plugin = createAdultPlugin({ store });
   const ctx = fakeCtx();
@@ -92,9 +92,9 @@ test("apply 注册四个工具，并在 Agent 创建时挂五段提示词", asyn
 
   const agent = fakeAgent("session-a");
   await ctx.emit("agent/created", { agent });
-  assert.equal(agent.sections.length, 5);
+  assert.equal(agent.sections.length, 6);
   for (const section of agent.sections) {
-    assert.equal(section.text(), "", "默认关闭，五段为空");
+    assert.equal(section.text(), "", "默认关闭，六段为空");
   }
 });
 

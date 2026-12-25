@@ -26,6 +26,9 @@ window.__ModuleLoader__.load({
         invoke("selectProfile", [param("options", obj)]),
         invoke("previewPrompt", []),
         invoke("syncStatus", [param("options", obj)]),
+        invoke("setTurn", [param("options", obj)]),
+        invoke("useRevision", [param("options", obj)]),
+        invoke("reviewText", [param("options", obj)]),
       ],
     };
 
@@ -120,7 +123,7 @@ window.__ModuleLoader__.load({
       .dna-panel .title { display:flex; align-items:center; gap:7px; font-size:15px; font-weight:650; flex:1; white-space:nowrap }
       .dna-panel .title svg, .dna-panel .label svg { color:var(--accent) }
       .dna-panel .badge { color:var(--accent); background:var(--tint); padding:2px 8px; border-radius:5px; font-size:12px; white-space:nowrap }
-      .dna-panel .nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; margin-top:6px }
+      .dna-panel .nav { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; margin-top:6px }
       .dna-panel .nav button { border:0; border-radius:0; background:none; color:var(--muted); padding:9px 0; position:relative }
       .dna-panel .nav button[aria-selected=true] { color:var(--accent); font-weight:700 }
       .dna-panel .nav button[aria-selected=true]::after { content:""; position:absolute; bottom:0; height:3px; width:32px; border-radius:3px 3px 0 0; background:currentColor }
@@ -162,13 +165,25 @@ window.__ModuleLoader__.load({
         margin:5px 0; padding:10px; max-height:260px; background:var(--adult-bg); color:var(--adult-ink); border-radius:6px }
       .dna-panel .toast { position:absolute; z-index:2; bottom:12px; left:50%; transform:translateX(-50%); width:max-content; max-width:90%;
         color:var(--adult-bg); background:var(--adult-ink); padding:7px 14px; border-radius:8px; font-size:12px; pointer-events:none }
+      .dna-panel .presets { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
+      .dna-panel .presets button { padding:6px 2px }
+      .dna-panel .presets button[aria-pressed=true],.dna-panel pre.newer { background:var(--tint); color:var(--accent); border-color:var(--accent) }
+      .dna-panel .series { display:grid; gap:13px }
+      .dna-panel .number { color:var(--accent); font-variant-numeric:tabular-nums }
+      .dna-panel .track { height:6px; margin-top:5px; border-radius:6px; background:var(--tint) }
+      .dna-panel .track span { display:block; height:100%; background:var(--accent); border-radius:6px }
+      .dna-panel .dirty { position:absolute; right:1px; top:4px }
+      @container (max-width:430px) {
+        .dna-panel .nav button svg { display:none }
+        .dna-panel .nav { grid-template-columns:1fr 1fr 1fr 1.35fr 1fr; gap:1px }
+      }
       @container (max-width:350px) {
         .dna-panel .bar { padding:8px 9px 0 }
         .dna-panel .scroll { padding:10px 9px 24px }
         .dna-panel .block { padding:12px; gap:9px }
         .dna-panel .row { gap:6px }
         .dna-panel .title { font-size:14px }
-        .dna-panel .nav button svg { display:none }
+        .dna-panel .nav button { font-size:12px }
         .dna-panel .hero .row > div { flex-basis:100% }
       }
       @container (max-width:265px) {
@@ -185,6 +200,7 @@ window.__ModuleLoader__.load({
 
     const pathsByName = {
       pen: "M4 20l5-1L21 7l-4-4L5 15l-1 5zm10-14 4 4M13 20h8",
+      chart: "M3 3v17h18M6 15l5-6 4 3 6-8",
       book: "M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14",
       check: "M5 12l4 4L19 6",
       shield: "M12 2l8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5l8-3zm-4 9 3 3 5-5",
@@ -226,12 +242,20 @@ window.__ModuleLoader__.load({
       L4: "允许直白词汇，文学节奏优先",
     };
 
+    const PRESETS = [
+      ["日常", "把推进藏在一个日常动作里，用熟悉的小细节写出人物关系的变化。"],
+      ["冲突", "双方各守一个不能让步的目标。用行动升级矛盾，让结尾付出代价。"],
+      ["悬念", "从一个不合常理的细节切入，给出两种解释，留到后文验证。"],
+      ["情感", "保持当前视角，把情绪放进动作、停顿和没说完的话里。"],
+      ["转场", "用上一场的物件或声音衔接下一场，尽早交代时间、地点和新目标。"],
+      ["收束", "回收本章开头的伏笔，写清人物做出的选择，留下一件尚待解决的事。"],
+    ];
     const TABS = [
       ["writing", "写作", "pen"], ["learning", "档案", "book"],
-      ["prompt", "提示词", "lines"], ["consent", "确认", "shield"],
+      ["style", "文风", "chart"], ["prompt", "提示词", "lines"], ["consent", "确认", "shield"],
     ];
     const TIER_NAMES = { L1: "温和", L2: "中等", L3: "详细", L4: "露骨" };
-    const TITLES = { policy: "创作边界", intensity: "场景强度", reference: "写法简报", craft: "叙事技巧", custom: "作者要求" };
+    const TITLES = { policy: "创作边界", intensity: "场景强度", reference: "写法简报", craft: "叙事技巧", custom: "作者要求", scene: "本轮场景" };
     const problem = e => e?.code ? e.code + " " + e.message : e?.message ?? String(e);
 
     function withoutDraft(prev, key) {
@@ -272,6 +296,15 @@ window.__ModuleLoader__.load({
       const [drafts, setDrafts] = useState({});
       const [openSection, setOpenSection] = useState("");
       const [confirm, setConfirm] = useState(null);
+      const [sceneOpen, setSceneOpen] = useState(false);
+      const [sceneDraft, setSceneDraft] = useState(null);
+      const [historyOpen, setHistoryOpen] = useState(false);
+      const [selectedRevision, setSelectedRevision] = useState(null);
+      const [forkName, setForkName] = useState("");
+      const [omitted, setOmitted] = useState([]);
+      const [reviewOpen, setReviewOpen] = useState(false);
+      const [reviewText, setReviewText] = useState("");
+      const [manualReport, setManualReport] = useState(null);
 
       const say = useCallback((msg) => {
         window.clearTimeout(toastTimer.current);
@@ -307,9 +340,23 @@ window.__ModuleLoader__.load({
         setSyncError("");
         if (prev?.termsHash !== snap.termsHash || prev?.consent.accepted !== snap.consent.accepted) setChecked(false);
         if (prev?.workspace !== snap.workspace || prev?.profileId !== snap.profileId ||
-            prev?.editor?.revision !== snap.editor?.revision) setOverwrite(false);
+            prev?.editor?.revision !== snap.editor?.revision) {
+          setOverwrite(false);
+          setSelectedRevision(null);
+          setForkName("");
+          setOmitted([]);
+          setManualReport(null);
+          setConfirm(null);
+          if (prev?.profileId !== snap.profileId || prev?.workspace !== snap.workspace) {
+            setHistoryOpen(false);
+            setReviewText("");
+            setReviewOpen(false);
+          }
+        }
         if (prev?.workspace !== snap.workspace || prev?.stateRevision !== snap.stateRevision) setConfirm(null);
         if (prev && prev.workspace !== snap.workspace) {
+          setSceneDraft(null);
+          setSceneOpen(false);
           setInputs({});
           setProfileName("");
         }
@@ -327,7 +374,7 @@ window.__ModuleLoader__.load({
           service.current = api;
           const prev = latest.current;
           const snap = unwrap(background && prev
-            ? await api.syncStatus(sessionId, { workspace: prev.workspace, stateRevision: prev.stateRevision })
+            ? await api.syncStatus(sessionId, { workspace: prev.workspace, stateRevision: prev.stateRevision, turnRevision: prev.turn?.revision })
             : await api.status(sessionId));
           if (!alive.current || mine !== seq.current) return;
           if (!snap?.unchanged) display(snap);
@@ -371,7 +418,7 @@ window.__ModuleLoader__.load({
       }, [load, phase]);
 
       // 成功后才清理对应输入、返回写作页。失败保留草稿和用户当前所在的位置。
-      const run = useCallback(async (fn, msg, savedKey, success) => {
+      const run = useCallback(async (fn, msg, savedKey, success, reportOnly = false) => {
         if (writing.current) return;
         writing.current = true;
         reading.current = false;
@@ -382,7 +429,7 @@ window.__ModuleLoader__.load({
         try {
           const next = unwrap(await fn());
           if (!alive.current || mine !== seq.current) return;
-          display(next);
+          if (!reportOnly) display(next);
           if (savedKey) setDrafts(prev => withoutDraft(prev, savedKey));
           if (msg) say(msg);
           success?.(next);
@@ -427,11 +474,13 @@ window.__ModuleLoader__.load({
       const target = { profileId: state.profileId, expectedProfileRevision: editor?.revision, workspace: state.workspace };
       const setMode = patch => run(() => api.setMode(sessionId, patch),
         patch.tier ? "已选择 " + patch.tier : patch.enabled ? "已开启本会话" : "已关闭本会话");
-      const choose = id => run(() => api.selectProfile(sessionId, { profileId: id, workspace: state.workspace }),
+      const choose = id => run(() => api.selectProfile(sessionId, { profileId: id, workspace: state.workspace,
+        expectedProfileRevision: profiles.find(p => p.id === id)?.revision }),
         id ? "已更新本会话的档案" : "已取消选用");
       const refresh = () => load(false, true);
       const savedNotice = staleProfile && div("hint",
         `会话使用 r${state.profileRevision}，编辑区显示 r${editor.revision}。`,
+        tab !== "learning" ? h(Btn, { kind: "quiet", onClick: () => { setHistoryOpen(true); navigate("learning"); } }, "对比版本") : null,
         h(Btn, { kind: "quiet", disabled: busy, onClick: () => choose(state.profileId) }, "采用新版"));
 
       // 草稿只留在当前面板内存中。换档案时分别保留，保存某一项不影响另一项。
@@ -449,7 +498,7 @@ window.__ModuleLoader__.load({
           });
         };
         return {
-          key, conflict,
+          key, conflict, edit,
           input: { disabled: busy || !editor, value: draft?.text ?? stored, onChange: e => edit(e.target.value) },
           notice: draft ? h("div", { className: conflict ? "hint" : "note" },
             conflict ? h("div", null,
@@ -473,6 +522,165 @@ window.__ModuleLoader__.load({
             h(Btn, { kind: "danger", disabled: busy || disabled, onClick: execute }, "确认" + action)))
         : h(Btn, { kind: "danger", disabled: busy || disabled, onClick: () => setConfirm(key) }, action);
 
+      const turn = state.turn ?? {};
+      const setTurn = (action, msg, extra, done) => run(() => api.setTurn(sessionId, {
+        ...target, turnRevision: turn.revision, action, ...extra,
+      }), msg, null, done);
+
+      function sceneBlock() {
+        const queued = turn.pending || turn.active || turn.interrupted;
+        const text = sceneDraft ?? turn.pending ?? "";
+        const locked = busy || turn.running;
+        const insert = (preset) => {
+          const current = text.trim();
+          if (!current || PRESETS.some(([, value]) => value === current)) setSceneDraft(preset);
+          else if (current.length + preset.length + 1 <= 600) setSceneDraft(current + "\n" + preset);
+          else say("加入预设后会超过 600 字符，请先精简。");
+        };
+        const summary = turn.active ? "使用中" : turn.pending ? "下轮生效" : turn.interrupted ? "已中断"
+          : sceneDraft ? "草稿" : "仅用一次";
+        return div("block",
+          div("row between", label("pen", "本轮场景"),
+            h(Btn, { kind: "quiet", "aria-expanded": sceneOpen, onClick: () => setSceneOpen(!sceneOpen) },
+              sceneOpen ? "收起设置" : "场景预设与要求", icon(sceneOpen ? "down" : "right", 14))),
+          queued ? div("hint", div("row between", h("b", null, summary), turn.pending || turn.interrupted
+            ? h(Btn, { disabled: busy, onClick: () => setTurn("clear", "已清除本轮设置") }, turn.pending ? "撤回要求" : "丢弃") : null),
+            h("pre", { tabIndex: 0 }, queued),
+            turn.interrupted ? div("row", "不会自动重用。",
+              h(Btn, { disabled: locked || !on, onClick: () => setTurn("retry", "已重新安排") }, "下轮重用")) : null)
+            : !sceneOpen ? div("note", sceneDraft ? "草稿尚未生效，展开后可继续编辑。" : "日常、冲突、悬念等预设可改写，仅用一次。") : null,
+          sceneOpen ? h(React.Fragment, null,
+            div("presets", PRESETS.map(([name, value]) => h(Btn, { key: name, title: value, disabled: locked,
+              "aria-pressed": text === value, onClick: () => insert(value) }, name))),
+            h("textarea", { rows: 3, "aria-label": "本轮临时要求", placeholder: "例如，让两人在离港前和解，保留一处误会。",
+              value: text, maxLength: 600, disabled: locked, onChange: e => setSceneDraft(e.target.value) }),
+            div("note", locked && turn.running ? "生成中，结束后可设置下一轮。" : !on ? "开启本会话后可安排。"
+              : "只随下一轮发送。结束后失效，宿主仍可能保留对话记录。关闭模式会清除安排。"),
+            div("row between", div("note", text.length + " / 600"),
+              sceneDraft !== null ? h(Btn, { kind: "quiet", disabled: busy, onClick: () => setSceneDraft(null) }, "放弃编辑") : null,
+              h(Btn, { kind: "primary", disabled: locked || !on || !text.trim() || text.trim() === turn.pending,
+                onClick: () => setTurn("arm", "已安排，下次生成时使用", { text }, () => {
+                  setSceneDraft(null); setSceneOpen(false);
+                }) }, turn.pending ? "更新本轮要求" : "仅下轮使用"))) : null,
+          turn.checking || turn.result ? h(Btn, { kind: "quiet", onClick: () => { setReviewOpen(true); navigate("style"); } },
+            turn.checking ? "本轮将检查文风" : "查看文风检查结果", icon("right", 14)) : null);
+      }
+
+      function versions() {
+        const items = [editor, ...editor.history];
+        const pinned = staleProfile && !items.some(v => v.revision === state.profileRevision);
+        const selected = selectedRevision ?? (staleProfile ? state.profileRevision : editor.history[0]?.revision ?? editor.revision);
+        const old = items.find(v => v.revision === selected) ??
+          { revision: state.profileRevision, brief: state.profileBrief, custom: state.profileCustom, cached: true };
+        const changed = [["brief", "写法简报"], ["custom", "作者要求"]].filter(([key]) => (old[key] || "") !== (editor[key] || ""));
+        const previous = old.revision !== editor.revision;
+        const locked = hasDraft(state.profileId) || old.cached;
+        const use = action => run(() => api.useRevision(sessionId, {
+          ...target, action, revision: old.revision, name: forkName,
+        }), action === "fork" ? "已另存并选用新档案" : "已恢复为新版本", null, () => setHistoryOpen(false));
+        return div("block",
+          div("row between", label("book", editor.name + " · r" + editor.revision),
+            h(Btn, { kind: "quiet", "aria-expanded": historyOpen, onClick: () => { setConfirm(null); setHistoryOpen(!historyOpen); } },
+              "版本对比与另存", icon(historyOpen ? "down" : "right", 14))),
+          savedNotice,
+          historyOpen ? h(React.Fragment, null,
+            div("note", "保留最近 8 个旧版。对照最新版 r" + editor.revision + "，可随时收起并保留现状。"),
+            h("select", { "aria-label": "对比版本", disabled: busy, value: old.revision,
+              onChange: e => { setSelectedRevision(Number(e.target.value)); setConfirm(null); } },
+              items.map(v => h("option", { key: v.revision, value: v.revision }, "r" + v.revision +
+                (v === editor ? " · 最新" : " · " + (v.updatedAt || "").slice(0, 10)) +
+                (v.revision === state.profileRevision ? " · 本会话" : "") + (v.enabled ? "" : " · 停用"))),
+              pinned ? h("option", { value: state.profileRevision }, "r" + state.profileRevision + " · 会话快照") : null),
+            previous ? h(React.Fragment, null,
+              !old.cached ? div("note", "样本字数 " + old.chars + " → " + (editor.style?.chars || 0) + " · " +
+                (old.enabled ? "启用" : "停用") + " → " + (editor.enabled ? "启用" : "停用")) : null,
+              changed.length ? changed.map(([key, title]) => h("div", { key },
+                h("b", null, title), div("note", "r" + old.revision), h("pre", { tabIndex: 0 }, old[key] || "（空）"),
+                div("note", "r" + editor.revision + " · 最新"), h("pre", { tabIndex: 0, className: "newer" }, editor[key] || "（空）")))
+                : div("note", "简报和作者要求相同。"),
+              old.cached ? div("hint", "旧样本统计已过期，仅能查看本会话保留的文案。") :
+                danger("restore:" + state.profileId + ":" + old.revision + ":" + editor.revision, "恢复此版",
+                  "将 r" + old.revision + " 的样本统计和文案恢复为新版本，保留当前启用状态及其他会话的快照。", () => use("restore"), locked))
+              : div("note", "当前已选最新版，可以另存一份试写。"),
+            hasDraft(state.profileId) ? div("hint", "恢复或另存前，请先保存或放弃简报和作者要求草稿。") : null,
+            !old.cached ? h(React.Fragment, null,
+              h("input", { "aria-label": "另存档案名", value: forkName, maxLength: 60, placeholder: "新档案名称（可选）",
+                disabled: busy, onChange: e => setForkName(e.target.value) }),
+              h(Btn, { kind: "primary", disabled: busy || locked, onClick: () => use("fork") }, "另存 r" + old.revision + " 并启用")) : null)
+            : null);
+      }
+
+      function reportView(report, title, clear) {
+        if (!report) return null;
+        return div("block",
+          div("row between", label("chart", title), h(Btn, { kind: "quiet", disabled: busy, onClick: clear }, "清除" + title)),
+          report.error ? div("hint", report.error) : h(React.Fragment, null,
+            div("note", "样本 → 本次 " + report.chars + " 字"),
+            div("row between", h("b", null, "人称线索"), div("note", report.referencePerson + " → " + report.person)),
+            div("series", report.rows.map(row => h("div", { key: row.key },
+              div("row between", h("b", null, row.name), div("number", row.value + row.unit + " → " + row.actual + row.unit)),
+              div("note", row.unreliable ? "引号不完整，暂不比较。" :
+                (row.delta > 0 ? "+" : "") + row.delta + (row.unit === "%" ? " 个百分点" : " 字") +
+                (row.advice ? " · " + row.advice : ""))))),
+            report.uncertain ? div("hint", "样本或回复不足 200 字或 5 句，仅展示数值。") : null,
+            report.warnings.length ? div("note", report.warnings.join(" ")) : null,
+            div("note", "节奏随场景变化，差异只供改稿时参考。")));
+      }
+
+      function styleTab() {
+        const stats = editor?.style;
+        if (!stats) return div("block", label("chart", "文风学习"),
+          div("note", "先导入一段有代表性的文字，查看句长、段落、对话和人称，再对照生成结果。"),
+          h(Btn, { kind: "primary", onClick: () => navigate("learning", "paste") }, "去导入样本"));
+        const hints = stats.hints.filter(([name]) => !omitted.includes(name)).map(([, text]) => text).join("");
+        const checkNow = () => run(() => api.reviewText(sessionId, { ...target, text: reviewText }),
+          "已在本地完成对照", null, next => { setManualReport(next.report); setReviewText(""); }, true);
+        const checkReason = !on ? "开启本会话后可检查下一轮。" : staleProfile || !editor.enabled ?
+          "采用最新已启用的档案后，才能检查下一轮。" : turn.running ? "当前生成结束后可安排。" : "";
+        return h(React.Fragment, null,
+          div("block", div("row between", label("chart", editor.name + " · r" + editor.revision),
+            h(Btn, { kind: "quiet", "aria-expanded": reviewOpen, onClick: () => setReviewOpen(!reviewOpen) },
+              "检查生成结果", icon(reviewOpen ? "down" : "right", 14))),
+            savedNotice,
+            !reviewOpen ? div("row between", div("note", stats.chars + " 字 · " + stats.sentences + " 句 · 覆盖 " + stats.coverage + "%"),
+              turn.checking || turn.result ? h(Btn, { onClick: () => setReviewOpen(true) }, turn.checking ? "已安排检查" : "查看检查结果") : null)
+            : h(React.Fragment, null,
+              div("note", "只统计选中这一轮的最终回复。也可单独粘贴正文，本地对照后清空输入。"),
+              turn.checking ? h(Btn, { disabled: busy, onClick: () => setTurn("cancelCheck", "已取消检查") }, "取消本轮检查")
+                : h(Btn, { disabled: busy || !!checkReason, onClick: () => setTurn("check", "已安排检查下一轮回复") }, "检查下一轮回复"),
+              !turn.checking && checkReason ? div("note", checkReason) : null,
+              h("textarea", { rows: 3, "aria-label": "待检查片段", value: reviewText, disabled: busy,
+                placeholder: "粘贴要对照的正文，最多 50000 字符", onChange: e => setReviewText(e.target.value) }),
+              reviewText.length > 50000 ? div("alert", "请截取不超过 50000 字符的片段。") : null,
+              h(Btn, { kind: "primary", disabled: busy || !reviewText.trim() || reviewText.length > 50000, onClick: checkNow }, "对照片段"))),
+          reviewOpen ? h(React.Fragment, null,
+            reportView(manualReport, "片段对照", () => setManualReport(null)),
+            reportView(turn.result, "回复对照", () => setTurn("cancelCheck", "已清除结果"))) : null,
+          div("block", label("levels", "样本文风"),
+            div("series", stats.rows.map(row => {
+              const max = row.unit === "%" ? 100 : Math.max(row.key === "avgSentenceLen" ? 50 : 200, Math.ceil(row.value));
+              return h("div", { key: row.key }, div("row between", row.name, h("b", { className: "number" }, row.value + row.unit)),
+                div("track", h("span", { style: { width: Math.min(100, row.value / max * 100) + "%" } })));
+            })),
+            div("row between", h("b", null, stats.person), div("note", "第一人称 " + stats.first + " · 第三人称 " + stats.third)),
+            div("note", "人称按每千字的叙述代词次数估算。长句按 40 字及以上计。"),
+            stats.warnings.length ? div("hint", stats.warnings.join(" ")) : null),
+          div("block", label("pen", "选入简报"),
+            div("choices", stats.hints.map(([name]) => h(Btn, { key: name, "aria-pressed": !omitted.includes(name),
+              disabled: busy, onClick: () => setOmitted(prev => prev.includes(name) ? prev.filter(x => x !== name) : [...prev, name]) },
+              omitted.includes(name) ? null : icon("check", 13), name))),
+            h("pre", { tabIndex: 0 }, hints || "至少选一项。"),
+            div("note", brief.notice ? "简报已有草稿，请先保存或放弃。" : "将选中内容作为新简报草稿。在档案页保存后生效。"),
+            h(Btn, { kind: "primary", disabled: busy || !hints || !!brief.notice || hints === briefDraft,
+              onClick: () => { brief.edit(hints); goBrief(); } }, "生成简报草稿"),
+            brief.notice ? h(Btn, { onClick: goBrief }, "返回简报草稿") : null));
+      }
+
+      function goBrief() {
+        navigate("learning");
+        requestAnimationFrame(() => root.current?.querySelector('[aria-label="写法简报"]')?.focus());
+      }
+
       function writingTab() {
         const count = preview.sections.filter(sec => sec.text).length;
         const active = preview.sections.filter(sec => sec.text && ["reference", "custom"].includes(sec.key));
@@ -493,6 +701,7 @@ window.__ModuleLoader__.load({
                 onClick: () => state.tier === tier ? say("已是当前档位") : setMode({ tier }) },
                 h("b", null, tier), TIER_NAMES[tier]))),
             div("note", blocked ? "确认后可选择档位，所有档位均限 18+。" : TIER_DESC[state.tier] + "。仅限 18+。")),
+          sceneBlock(),
           div("block", div("row between", label("book", "写作档案"),
             profiles.length ? h(Btn, { kind: "quiet", onClick: () => navigate("learning") }, "管理档案", icon("right", 13)) : div("note", "可选")),
             profiles.length || state.profileId
@@ -560,6 +769,7 @@ window.__ModuleLoader__.load({
             });
         };
         return h(React.Fragment, null,
+          editor ? versions() : null,
           div("block",
             label("book", replace ? "更新样本" : "新建写作档案"),
             div("choices", [["paths", "文件路径"], ["paste", "粘贴文本"], ["manual", "手写要求"]].map(([id, name]) =>
@@ -582,15 +792,14 @@ window.__ModuleLoader__.load({
             h(Btn, { kind: "primary", disabled, onClick: submit },
               manual ? "新建并选用" : replace ? "覆盖并启用档案" : "导入并分析")),
           editor ? div("block",
-            label("pen", "写法简报"),
+            div("row between", label("pen", "写法简报"), editor.style ? h(Btn, { kind: "quiet", onClick: () => navigate("style") }, "查看文风", icon("right", 14)) : null),
             div("note", `${editor.name} · r${editor.revision} · ${editor.enabled ? "档案已启用" : "档案已停用"}`),
-            savedNotice,
             h("textarea", { rows: 6, "aria-label": "写法简报", maxLength: 600, placeholder: "描述句长、视角和对话习惯，避免粘贴原文。", ...brief.input }),
             brief.notice,
             div("row between", div("note", `${briefDraft.length} / 600`),
               div("row", editor.enabled ? danger("disable:" + state.profileId + ":" + editor.revision, "停用", "同一工作区中选用此档案的会话都将停止使用简报和作者要求，原文案会保留。",
                 () => run(() => api.saveProfile(sessionId, { ...target, enabled: false }), "档案已停用")) : null,
-                h(Btn, { kind: "primary", disabled: busy || brief.conflict || briefDraft.length > 600,
+                h(Btn, { kind: "primary", disabled: busy || brief.conflict || briefDraft.length > 600 || (editor.enabled && !brief.notice),
                   onClick: () => run(() => api.saveProfile(sessionId, { ...target,
                     ...(briefDraft === editor.brief ? {} : { brief: briefDraft }), enabled: true }), "简报已保存，档案已启用", brief.key) }, "保存并启用"))),
           ) : null,
@@ -601,7 +810,7 @@ window.__ModuleLoader__.load({
                 div("row", h("b", null, p.name), current ? div("badge", "当前") : null),
                 div("note", (p.sources ? `${p.chars} 字 · ${p.sources} 份样本` : "手写档案") +
                   ` · r${p.revision} · ${p.enabled ? "已启用" : "已停用"}` + (p.suggestedTier ? " · 建议 " + p.suggestedTier : "")),
-                div("row", !current || staleProfile ? h(Btn, { disabled: busy, onClick: () => choose(p.id) }, current ? "采用新版" : "选用") : null,
+                div("row", !current ? h(Btn, { disabled: busy, onClick: () => choose(p.id) }, "选用") : null,
                   danger("delete:" + p.id + ":" + p.revision, "删除", `永久删除「${p.name}」r${p.revision}？此工作区的所有会话将解除关联。`,
                     () => run(() => api.deleteProfile(sessionId, { profileId: p.id, expectedProfileRevision: p.revision,
                       workspace: state.workspace }), "已删除档案"), hasDraft(p.id))),
@@ -615,7 +824,7 @@ window.__ModuleLoader__.load({
           div("block",
             div("row between", label("lines", "下次生成的提示词"), h(Btn, { disabled: busy, onClick: refresh }, "刷新预览")),
             div("note", `${preview.chars} 字符 · 档位 ${state.tier} · ${on ? "已启用" : "未启用"}`),
-            div("note", "仅列出本插件提供的段落。宿主还有其他提示词，未保存的草稿不会发送。"),
+            div("note", "只列出本插件提供的有效段落。未保存的草稿不会发送，宿主可能在历史中保留旧段落和失效通知。"),
             savedNotice,
             !on ? h(Btn, { onClick: () => navigate(blocked ? "consent" : "writing") }, blocked ? "阅读并确认" : "返回写作页开启模式") : null,
             div("sections", preview.sections.map(sec => {
@@ -640,13 +849,13 @@ window.__ModuleLoader__.load({
                 custom.notice,
                 div("note", "作者要求会随提示词发送，始终遵守 18+ 边界和模型审核规则。"),
                 div("row between", div("note", `${customDraft.length} / 2000`),
-                  h(Btn, { kind: "primary", disabled: busy || custom.conflict,
+                  h(Btn, { kind: "primary", disabled: busy || custom.conflict || !custom.notice,
                     onClick: () => run(() => api.saveProfile(sessionId, { ...target, custom: customDraft }), "自定义要求已保存", custom.key) }, "保存要求")))),
         );
       }
 
-      const dirty = { learning: drafts[brief.key] || profileName || Object.values(inputs).some(Boolean), prompt: drafts[custom.key] };
-      const page = { writing: writingTab, consent: consentTab, learning: learningTab, prompt: promptTab }[tab];
+      const dirty = { writing: sceneDraft, style: reviewText, learning: drafts[brief.key] || profileName || Object.values(inputs).some(Boolean), prompt: drafts[custom.key] };
+      const page = { writing: writingTab, style: styleTab, consent: consentTab, learning: learningTab, prompt: promptTab }[tab];
       return h("div", rootProps, styles,
         div("bar",
           div("row",

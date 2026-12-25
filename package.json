@@ -1,7 +1,7 @@
 {
     "name":  "dsh-novel-adult",
-    "version": "0.2.6",
-    "description":  "成人向长篇小说写作模式：右栏面板一键开关、四档强度、使用确认、样本文风学习、手写档案与提示词预览；严格 18+ 边界，默认关闭，不实现任何绕过审核的能力。",
+    "version": "0.3.0",
+    "description":  "成人向长篇小说写作插件，支持单轮场景要求、六种预设、档案版本对比和另存、样本文风学习及回复偏差检查。仅限 18+ 虚构创作，默认关闭，遵守模型审核规则。",
     "type":  "module",
     "main":  "index.js",
     "exports":  {
@@ -24,7 +24,7 @@
               ],
     "scripts":  {
                     "test":  "node --test",
-                    "check":  "node --check index.js \u0026\u0026 node --check client.js \u0026\u0026 node --check lib/consent.js \u0026\u0026 node --check lib/hash.js \u0026\u0026 node --check lib/constants.js \u0026\u0026 node --check lib/policy.js \u0026\u0026 node --check lib/profile.js \u0026\u0026 node --check lib/prompt.js \u0026\u0026 node --check lib/remote.js \u0026\u0026 node --check lib/remote-contract.js \u0026\u0026 node --check lib/runtime.js \u0026\u0026 node --check lib/sessions.js \u0026\u0026 node --check lib/state.js \u0026\u0026 node --check lib/style.js \u0026\u0026 node --check lib/tools.js \u0026\u0026 node --check lib/typert-bind.js"
+                    "check":  "node --check index.js \u0026\u0026 node --check client.js \u0026\u0026 node --check lib/consent.js \u0026\u0026 node --check lib/hash.js \u0026\u0026 node --check lib/constants.js \u0026\u0026 node --check lib/policy.js \u0026\u0026 node --check lib/turn.js \u0026\u0026 node --check lib/review.js \u0026\u0026 node --check lib/profile.js \u0026\u0026 node --check lib/prompt.js \u0026\u0026 node --check lib/remote.js \u0026\u0026 node --check lib/remote-contract.js \u0026\u0026 node --check lib/runtime.js \u0026\u0026 node --check lib/sessions.js \u0026\u0026 node --check lib/state.js \u0026\u0026 node --check lib/style.js \u0026\u0026 node --check lib/tools.js \u0026\u0026 node --check lib/typert-bind.js"
                 },
     "keywords":  [
                      "dsh",

@@ -68,7 +68,7 @@ test("构造时注册服务、绑定 typertRemote 并登记 descriptor", async (
   assert.equal(ctx.provided.adultPanel.typertRemote.namespace, "adultPanel");
   assert.equal(ctx.registered.length, 1);
   assert.equal(ctx.registered[0].package, "dsh-novel-adult");
-  assert.equal(ctx.registered[0].invocations.length, 10);
+  assert.equal(ctx.registered[0].invocations.length, 13);
 });
 
 test("未确认时 status 显示阻断，setMode 被拒绝", async () => {
@@ -127,7 +127,7 @@ test("previewPrompt 与真实装配一致：启用时含 P1，未启用时全空
   await remote.importSamples("s1", { profileId: "main", texts: [{ text: "短句。短句。还是短句。" }] });
   const on = await remote.previewPrompt("s1");
   assert.ok(on.composed.includes(POLICY_TEXT));
-  assert.equal(on.sections.length, 5);
+  assert.equal(on.sections.length, 6);
   assert.ok(on.sections.find((s) => s.key === "reference").text.length > 0);
   await cleanup(workspace);
 });
